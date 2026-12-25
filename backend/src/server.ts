@@ -7,6 +7,7 @@ import { loggerServer as logger } from "./logger.js"
 import { Config } from "./interface.js"
 import { registerOcHttpRoutes } from "./ocHttp.js"
 import { registerWorldHttpRoutes } from "./worldHttp.js"
+import { registerUpdateHttpRoutes } from "./updateHttp.js"
 
 function resolveFrontendDist(config: Config): string | null {
     const candidates = [
@@ -56,6 +57,9 @@ let Server = {
 
         // Register single-port 3D World Live Sync routes (Companion Mod -> ONi -> Web Three.js)
         registerWorldHttpRoutes(app, config)
+
+        // Register self-update check & one-click safe upgrade routes
+        registerUpdateHttpRoutes(app, config)
 
         // Single-port frontend SPA static hosting
         const frontendDist = resolveFrontendDist(config)

@@ -6,6 +6,7 @@ import { wssWeb, wssOc } from "./websocket.js";
 import { loggerServer as logger } from "./logger.js";
 import { registerOcHttpRoutes } from "./ocHttp.js";
 import { registerWorldHttpRoutes } from "./worldHttp.js";
+import { registerUpdateHttpRoutes } from "./updateHttp.js";
 function resolveFrontendDist(config) {
     const candidates = [
         config.frontend_dist_path ? path.resolve(process.cwd(), config.frontend_dist_path) : null,
@@ -48,6 +49,8 @@ let Server = {
         registerOcHttpRoutes(app, config);
         // Register single-port 3D World Live Sync routes (Companion Mod -> ONi -> Web Three.js)
         registerWorldHttpRoutes(app, config);
+        // Register self-update check & one-click safe upgrade routes
+        registerUpdateHttpRoutes(app, config);
         // Single-port frontend SPA static hosting
         const frontendDist = resolveFrontendDist(config);
         if (frontendDist) {
