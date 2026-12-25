@@ -1,198 +1,184 @@
-local webSocket = require("ws")
-local event = require("event")
-local json = require("dkjson")
+-- ONi OpenComputers Main Runner for GTNH 2.9.3 (OpenComputers 1.12.72-GTNH)
+-- Transport: Single-port HTTP/HTTPS non-blocking long polling + batched push (no 3rd-party Lua WS lib required)
 
+-- Ensure local modules resolve regardless of current working directory
+local shell = require("shell")
+local filesystem = require("filesystem")
+local src = (debug and debug.getinfo and debug.getinfo(1, "S").source) or ""
+local scriptPath = src:sub(1, 1) == "@" and src:sub(2) or shell.resolve("task_handler.lua")
+local scriptDir = (filesystem.path(scriptPath) or "."):gsub("/+$", "")
+if #scriptDir == 0 then scriptDir = "." end
+package.path = scriptDir .. "/?.lua;" .. scriptDir .. "/lib/?.lua;" .. package.path
+
+local event = require("event")
+local computer = require("computer")
+local config = require("config")
+local HttpClient = require("lib/http_client")
 local ws_log = require("oni/ws_log")
-local component = require("oni/component")
+local componentMod = require("oni/component")
 local redstone = require("oni/redstone")
 local ae = require("oni/ae")
 local gt_machine = require("oni/gt_machine")
 
-local config = require("config")
-
 local file = "task_handler.lua"
+ws_log.debugLevel = config.debugLevel or 2
 
-local ws
+local client = HttpClient.new(config)
 
-function login(ws)
-    -- 发送登录验证信息
-    ws:send(json.encode({
-        type = "AuthRequest",
-        data = {
-            token = "CWN78VN0MB00WFYIL8AN"
-        }
-    }))
+local executeMap = {
+    component = componentMod.newTask,
+    redstone = redstone.newTask,
+    ae = ae.newTask,
+    gt_machine = gt_machine.newTask,
+}
 
-    --login response
-    -- print(await_message())
-    await_message(ws)
+local taskList = {}
+
+local function cleanTasks()
+    for k, timerId in pairs(taskList) do
+        event.cancel(timerId)
+        taskList[k] = nil
+    end
 end
 
-function connect()
-    ws = webSocket.new({
-        address = config.address,
-        port = config.port,
-        path = config.path
-    })
+local function safeWrap(fn, taskUuid)
+    return function()
+        local ok, err = pcall(fn)
+        if not ok then
+            ws_log.error(client, "task execution error: " .. tostring(err), file, "safeWrap", taskUuid)
+        end
+    end
+end
 
-    -- 等待web socket连接建立完毕
-    while true do
-        os.sleep(0.05)
-        local connected, err = ws:finishConnect()
-        if connected then
+local function applyTaskList(list)
+    if type(list) ~= "table" then
+        return
+    end
+
+    if #list == 0 then
+        cleanTasks()
+        return
+    end
+
+    -- Replace existing periodic tasks when receiving a full periodic schedule
+    for _, v in ipairs(list) do
+        if type(v.interval) == "number" and v.interval >= 0 then
+            cleanTasks()
             break
         end
-
-        if err then
-            print("failed to connect:" .. err)
-            return nil
-        end
     end
 
-    login(ws)
-
-    print("Successfully connected to " .. config.address .. ":" .. config.port .. config.path)
-    return ws
-end
-
--- 等待从服务器发送的web socket消息
-function await_message()
-    while true do
-        local messageType, message, err = ws:readMessage()
-
-        if err == "connection lost" then
-            while true do
-                local newWs = connect()
-
-                if newWs ~= nil then
-                    ws = newWs
-                    break;
-                end
-
-                os.sleep(0.5)
+    for _, v in ipairs(list) do
+        local factory = executeMap[v.task]
+        if type(factory) ~= "function" then
+            ws_log.warn(client, "unknown task type: " .. tostring(v.task), file, "applyTaskList", v.taskUuid)
+        else
+            local runner = safeWrap(factory(client, v.taskUuid, v.config or {}), v.taskUuid)
+            if type(v.interval) ~= "number" or v.interval < 0 then
+                event.timer(0, runner, 1)
+            else
+                -- Trigger once immediately on schedule load, then repeat every interval seconds
+                event.timer(0.1, runner, 1)
+                local interval = math.max(1, v.interval)
+                local timerHandle = event.timer(interval, runner, math.huge)
+                taskList[v.taskUuid] = timerHandle
             end
-            err = nil
         end
-
-        if err then return print('Websocket Error: ' .. err) end
-        if messageType == webSocket.MESSAGE_TYPES.TEXT then
-            print('Message Received: ' .. message)
-            return message
-        end
-        os.sleep(0.05)
     end
 end
 
-while true do
-    ws = connect()
-
-    if ws ~= nil then
-        break;
+local function handleServerCommands(commands)
+    for _, cmd in ipairs(commands) do
+        if type(cmd) == "table" and cmd.type == "Task" then
+            applyTaskList(cmd.data)
+        elseif type(cmd) == "table" then
+            ws_log.debug(client, "ignored server message type: " .. tostring(cmd.type), file, "handleServerCommands", "")
+        end
     end
-
-    os.sleep(0.5)
 end
 
+client.onCommands = handleServerCommands
 
-
--- 检测oc组件是否更新并上传组件信息
-function updateComponent()
-    local modified, componentList = component.update()
+-- Upload component changes periodically
+local function updateComponent()
+    local modified, componentList = componentMod.update()
     if modified then
-        local message = {
+        client:send({
             type = "DataBotComponent",
             data = {
                 uuid = config.uuid,
                 components = componentList
             }
-        }
-        -- print(json.encode(message))
-        ws:send(json.encode(message))
+        })
     end
 end
 
--- 定时检测并上传oc组件的更新信息
-event.timer(5, updateComponent, math.huge)
-
--- 将任务列表中的task值映射到具体的函数
--- 函数均返回执行操作的函数对象
--- 第一个参数固定为web socket对象，用于返回信息或报错
--- 第二个参数为该任务所需的参数(table)
-local executeMap = {
-    component = component.newTask,
-    redstone = redstone.newTask,
-    ae = ae.newTask,
-    gt_machine = gt_machine.newTask
-}
-
--- 事件timer对象，用于终止定时任务
-local taskList = {}
-
--- 终止所有定时任务
-function cleanTask()
-    for k, v in pairs(taskList) do
-        event.cancel(v)
-        taskList[k] = nil
+print("[ONi] Connecting to " .. config.baseUrl .. " ...")
+local helloResp = nil
+while not helloResp do
+    local res, err = client:hello()
+    if res then
+        helloResp = res
+        break
     end
-end
-
-function cancel(taskUuid)
-    if taskList[taskUuid] == nil then
-        ws_log.warn(
-            "task with uuid: " .. taskUuid .. " dosen't exist",
-            file,
-            "cancel",
-            taskUuid
-        )
+    print("[ONi] Handshake failed: " .. tostring(err) .. " (retrying in 3s)")
+    local ev = event.pull(3, "interrupted")
+    if ev == "interrupted" then
+        print("[ONi] Aborted by user.")
         return
     end
-    event.cancel(taskList[taskUuid])
-    taskList[taskUuid] = nil
 end
 
-print("start listening tasks")
-
-while true do
-    os.sleep(0.1)
-    local message = await_message()
-
-    if message == nil then
-        print("unknown message error occured")
-        goto task_loop_continue
-    end
-
-    local tasks = json.decode(message)
-
-    if tasks.type ~= "Task" then
-        print("received message: " .. message)
-        print("unknown message type: " .. tasks.type)
-        goto task_loop_continue
-    end
-
-    local list = tasks.data
-
-    -- 如果任务列表为空，则终止所有任务
-    if #list == 0 then
-        cleanTask()
-    end
-
-    -- 如果任务列表包含任何重复任务，则终止此前的所有定时任务
-    for k, v in pairs(list) do
-        if v.interval ~= -1 then
-            cleanTask()
-            break
-        end
-    end
-
-    for k, v in pairs(list) do
-        if v.interval < 0 then
-            event.timer(0, executeMap[v.task](ws, v.taskUuid, v.config))
-        else
-            -- math.huge为一个非常大的数，可以认为是无限循环
-            local timerHandle = event.timer(v.interval, executeMap[v.task](ws, v.taskUuid, v.config), math.huge)
-            taskList[v.taskUuid] = timerHandle
-        end
-    end
-
-    ::task_loop_continue::
+if helloResp.bot and helloResp.bot.uuid then
+    config.uuid = helloResp.bot.uuid
 end
+print("[ONi] Connected as bot: " .. tostring(helloResp.bot and helloResp.bot.name or config.uuid))
+
+-- Register component monitor and initial task schedule
+updateComponent()
+local compTimer = event.timer(10, updateComponent, math.huge)
+applyTaskList(helloResp.tasks or {})
+
+-- Listen for GTNH 2.9.3 real-time AE2 network events
+local function onAeItemEvent(evName, ...)
+    ae.onNetworkChanged(evName, ...)
+end
+
+local function onAeFluidEvent(evName, ...)
+    ae.onNetworkChanged(evName, ...)
+end
+
+event.listen("network_item_changed", onAeItemEvent)
+event.listen("network_fluid_changed", onAeFluidEvent)
+
+print("[ONi] Running GTNH 2.9.3 client (Ctrl+C to stop)")
+
+-- Main non-blocking event loop
+local running = true
+while running do
+    local ev = event.pull(0.1, "interrupted")
+    if ev == "interrupted" then
+        running = false
+        break
+    end
+
+    local okAe, errAe = pcall(ae.tick, client)
+    if not okAe then
+        print("[ONi] ae.tick error: " .. tostring(errAe))
+    end
+
+    local okHttp, errHttp = pcall(client.tick, client)
+    if not okHttp then
+        print("[ONi] http.tick error: " .. tostring(errHttp))
+    end
+end
+
+-- Clean shutdown: release timers, AE2 event listeners, and HTTP handles
+print("[ONi] Shutting down cleanly...")
+cleanTasks()
+event.cancel(compTimer)
+event.ignore("network_item_changed", onAeItemEvent)
+event.ignore("network_fluid_changed", onAeFluidEvent)
+ae.unsubscribeAll()
+client:close()
+print("[ONi] Stopped.")

@@ -1,106 +1,62 @@
-local json = require("dkjson")
-
-ws_log = {}
+-- Fixed log level logic: higher debugLevel = more verbose
+-- 0=error, 1=warn, 2=info, 3=debug, 4=trace
+local ws_log = {}
 
 ws_log.debugLevel = 2
 
+local LEVEL_RANK = {
+    error = 0,
+    warn = 1,
+    info = 2,
+    debug = 3,
+    trace = 4,
+}
 
-function ws_log.trace(ws, message, file, location, taskUuid)
-    if ws_log.debugLevel >= 4 then
+local function emit(transport, level, message, file, location, taskUuid)
+    local rank = LEVEL_RANK[level] or 2
+    if rank > ws_log.debugLevel then
         return
     end
 
-    local message = {
-        type = "Log",
-        data = {
-            level = "trace",
-            message = message,
-            file = file,
-            location = location,
-            taskUuid = taskUuid
-        }
-    }
+    local text = tostring(message or "")
+    local srcFile = tostring(file or "unknown")
+    local srcLoc = tostring(location or "unknown")
+    local tid = tostring(taskUuid or "")
 
-    ws:send(json.encode(message))
-end
+    print(string.format("[%s] %s:%s (%s) %s", level:upper(), srcFile, srcLoc, tid, text))
 
-
-function ws_log.debug(ws, message, file, location, taskUuid)
-    if ws_log.debugLevel >= 3 then
-        return
+    if transport and type(transport.send) == "function" then
+        transport:send({
+            type = "Log",
+            data = {
+                level = level,
+                message = text,
+                file = srcFile,
+                location = srcLoc,
+                taskUuid = tid,
+            }
+        })
     end
-
-    local message = {
-        type = "Log",
-        data = {
-            level = "debug",
-            message = message,
-            file = file,
-            location = location,
-            taskUuid = taskUuid
-        }
-    }
-
-    ws:send(json.encode(message))
 end
 
-
-function ws_log.info(ws, message, file, location, taskUuid)
-    if ws_log.debugLevel >= 2 then
-        return
-    end
-
-    local message = {
-        type = "Log",
-        data = {
-            level = "info",
-            message = message,
-            file = file,
-            location = location,
-            taskUuid = taskUuid
-        }
-    }
-
-    ws:send(json.encode(message))
+function ws_log.trace(transport, message, file, location, taskUuid)
+    emit(transport, "trace", message, file, location, taskUuid)
 end
 
-function ws_log.warn(ws, message, file, location, taskUuid)
-    if ws_log.debugLevel >= 1 then
-        return
-    end
-
-    local message = {
-        type = "Log",
-        data = {
-            level = "warn",
-            message = message,
-            file = file,
-            location = location,
-            taskUuid = taskUuid
-        }
-    }
-
-    ws:send(json.encode(message))
+function ws_log.debug(transport, message, file, location, taskUuid)
+    emit(transport, "debug", message, file, location, taskUuid)
 end
 
-function ws_log.error(ws, message, file, location, taskUuid)
-    if ws_log.debugLevel >= 0 then
-        return
-    end
-
-    local message = {
-        type = "Log",
-        data = {
-            level = "error",
-            message = message,
-            file = file,
-            location = location,
-            taskUuid = taskUuid
-        }
-    }
-
-    ws:send(json.encode(message))
+function ws_log.info(transport, message, file, location, taskUuid)
+    emit(transport, "info", message, file, location, taskUuid)
 end
 
+function ws_log.warn(transport, message, file, location, taskUuid)
+    emit(transport, "warn", message, file, location, taskUuid)
+end
+
+function ws_log.error(transport, message, file, location, taskUuid)
+    emit(transport, "error", message, file, location, taskUuid)
+end
 
 return ws_log
