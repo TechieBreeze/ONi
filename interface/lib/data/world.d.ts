@@ -2,16 +2,75 @@ export interface WorldDimensionMeta {
     dim: number;
     name: string;
 }
+export interface WorldConduitStrand {
+    /** "power" | "item" | "fluid" | "redstone" | "me" | "gas" */
+    kind: string;
+    /** 6-bit ForgeDirection mask: bit 0=-Y, 1=+Y, 2=-Z, 3=+Z, 4=-X, 5=+X */
+    conduitMask: number;
+    /** 6-bit ForgeDirection mask for external connections (shows connector plate) */
+    extMask: number;
+}
+export interface WorldTileVisual {
+    /** Local subchunk voxel index: y*256 + z*16 + x (0..4095) */
+    idx: number;
+    type: "gt_machine" | "gt_pipe" | "gt_frame" | "eio_conduit" | "te_faces";
+    /** True when te_faces should render on alpha-cutout layer (e.g. Forestry TileLeaves / CropsNH) */
+    cutout?: boolean;
+    /** True when te_faces should render as crossed-X plant/crop billboards (e.g. CropsNH) */
+    cross?: boolean;
+    /** True when te_faces should render as an inset 3D chest box with front latch (e.g. IronChest) */
+    chest?: boolean;
+    /** Optional GT/Logistics pipe sub-kind for authentic collars and open ends */
+    pipeKind?: "item" | "fluid" | "cable" | "logistics";
+    /** GT tier: -2=Steel, -1=Bronze, 0=ULV, 1=LV, 2=MV, 3=HV, 4=EV, 5=IV, 6=LuV, 7=ZPM, 8=UV */
+    tier?: number;
+    /** ForgeDirection ordinal: 0=-Y, 1=+Y, 2=-Z(N), 3=+Z(S), 4=-X(W), 5=+X(E) */
+    facing?: number;
+    active?: boolean;
+    /** GT front overlay identifier (fallback when sides is absent) */
+    overlay?: string;
+    /**
+     * Exact 6-face stacked texture layers from GT5u BaseMetaTileEntity.getTexture(block, side).
+     * Indexed by ForgeDirection ordinal: [0=-Y, 1=+Y, 2=-Z(N), 3=+Z(S), 4=-X(W), 5=+X(E)].
+     * Each entry is "i:<domain>:<path>[#<rrggbb>][!]" (icon + optional tint + optional glow)
+     * or "b:<modid:block:meta>[@side][#<rrggbb>]" (copied multiblock casing block).
+     */
+    sides?: string[][];
+    /** 6-bit ForgeDirection real pipe connection bitmask */
+    connMask?: number;
+    /** Pipe/wire diameter 0.15..0.88 */
+    thickness?: number;
+    /** Real RGB hex color (e.g. "#d97706") */
+    color?: string;
+    insulated?: boolean;
+    /** EnderIO facade block ID ("modid:block:meta") */
+    facade?: string;
+    /** EnderIO conduits inside this bundle */
+    conduits?: WorldConduitStrand[];
+}
 export interface WorldSubChunk {
     dim: number;
     cx: number;
     cy: number;
     cz: number;
     hash: string;
+    /** True when this chunk is force-loaded (chunkloader / watched region) */
+    forceLoaded?: boolean;
     /** Index 0 is always "minecraft:air"; entries are "modid:blockname:meta" */
     palette: string[];
     /** Run-length encoded [paletteIdx, count, ...] covering 4096 voxels in y*256 + z*16 + x order */
     rle: number[];
+    /** Exact in-game TileEntity visual states (GT machines/pipes/frames, EnderIO conduit bundles) */
+    teVisuals?: WorldTileVisual[];
+}
+export interface WorldWarp {
+    name: string;
+    dim: number;
+    x: number;
+    y: number;
+    z: number;
+    yaw?: number;
+    pitch?: number;
 }
 export interface WorldMachine {
     id: string;
@@ -53,6 +112,13 @@ export interface WorldSnapshot {
     subChunks: WorldSubChunk[];
     machines: WorldMachine[];
     players: WorldPlayer[];
+    warps?: WorldWarp[];
+    /** Per-dimension counts sent in lightweight metadata init before lazy-loading subchunks */
+    dimChunkCounts?: Record<string, number>;
+    dimForceCounts?: Record<string, number>;
+    dimMachineCounts?: Record<string, number>;
+    /** True when subChunks/machines were omitted for lazy per-dimension HTTP fetching */
+    lazy?: boolean;
     serverTick?: number;
     tps?: number;
     updatedAt: number;
@@ -64,6 +130,10 @@ export interface WorldDelta {
     machines?: WorldMachine[];
     removedMachines?: string[];
     players?: WorldPlayer[];
+    warps?: WorldWarp[];
+    dimChunkCounts?: Record<string, number>;
+    dimForceCounts?: Record<string, number>;
+    dimMachineCounts?: Record<string, number>;
     serverTick?: number;
     tps?: number;
     updatedAt: number;

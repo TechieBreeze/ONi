@@ -1026,6 +1026,9 @@ export function isDataWorldInit(obj: unknown): obj is DataWorldInit {
             typeof e["cy"] === "number" &&
             typeof e["cz"] === "number" &&
             typeof e["hash"] === "string" &&
+            (typeof e["forceLoaded"] === "undefined" ||
+                e["forceLoaded"] === false ||
+                e["forceLoaded"] === true) &&
             Array.isArray(e["palette"]) &&
             e["palette"].every((e: any) =>
                 typeof e === "string"
@@ -1033,7 +1036,72 @@ export function isDataWorldInit(obj: unknown): obj is DataWorldInit {
             Array.isArray(e["rle"]) &&
             e["rle"].every((e: any) =>
                 typeof e === "number"
-            )
+            ) &&
+            (typeof e["teVisuals"] === "undefined" ||
+                Array.isArray(e["teVisuals"]) &&
+                e["teVisuals"].every((e: any) =>
+                    (e !== null &&
+                        typeof e === "object" ||
+                        typeof e === "function") &&
+                    typeof e["idx"] === "number" &&
+                    (e["type"] === "gt_machine" ||
+                        e["type"] === "gt_pipe" ||
+                        e["type"] === "gt_frame" ||
+                        e["type"] === "eio_conduit" ||
+                        e["type"] === "te_faces") &&
+                    (typeof e["cutout"] === "undefined" ||
+                        e["cutout"] === false ||
+                        e["cutout"] === true) &&
+                    (typeof e["cross"] === "undefined" ||
+                        e["cross"] === false ||
+                        e["cross"] === true) &&
+                    (typeof e["chest"] === "undefined" ||
+                        e["chest"] === false ||
+                        e["chest"] === true) &&
+                    (typeof e["pipeKind"] === "undefined" ||
+                        e["pipeKind"] === "item" ||
+                        e["pipeKind"] === "fluid" ||
+                        e["pipeKind"] === "cable" ||
+                        e["pipeKind"] === "logistics") &&
+                    (typeof e["tier"] === "undefined" ||
+                        typeof e["tier"] === "number") &&
+                    (typeof e["facing"] === "undefined" ||
+                        typeof e["facing"] === "number") &&
+                    (typeof e["active"] === "undefined" ||
+                        e["active"] === false ||
+                        e["active"] === true) &&
+                    (typeof e["overlay"] === "undefined" ||
+                        typeof e["overlay"] === "string") &&
+                    (typeof e["sides"] === "undefined" ||
+                        Array.isArray(e["sides"]) &&
+                        e["sides"].every((e: any) =>
+                            Array.isArray(e) &&
+                            e.every((e: any) =>
+                                typeof e === "string"
+                            )
+                        )) &&
+                    (typeof e["connMask"] === "undefined" ||
+                        typeof e["connMask"] === "number") &&
+                    (typeof e["thickness"] === "undefined" ||
+                        typeof e["thickness"] === "number") &&
+                    (typeof e["color"] === "undefined" ||
+                        typeof e["color"] === "string") &&
+                    (typeof e["insulated"] === "undefined" ||
+                        e["insulated"] === false ||
+                        e["insulated"] === true) &&
+                    (typeof e["facade"] === "undefined" ||
+                        typeof e["facade"] === "string") &&
+                    (typeof e["conduits"] === "undefined" ||
+                        Array.isArray(e["conduits"]) &&
+                        e["conduits"].every((e: any) =>
+                            (e !== null &&
+                                typeof e === "object" ||
+                                typeof e === "function") &&
+                            typeof e["kind"] === "string" &&
+                            typeof e["conduitMask"] === "number" &&
+                            typeof e["extMask"] === "number"
+                        ))
+                ))
         ) &&
         Array.isArray(typedObj["data"]["machines"]) &&
         typedObj["data"]["machines"].every((e: any) =>
@@ -1095,6 +1163,46 @@ export function isDataWorldInit(obj: unknown): obj is DataWorldInit {
                 typeof e["heldItem"] === "string") &&
             typeof e["updatedAt"] === "number"
         ) &&
+        (typeof typedObj["data"]["warps"] === "undefined" ||
+            Array.isArray(typedObj["data"]["warps"]) &&
+            typedObj["data"]["warps"].every((e: any) =>
+                (e !== null &&
+                    typeof e === "object" ||
+                    typeof e === "function") &&
+                typeof e["name"] === "string" &&
+                typeof e["dim"] === "number" &&
+                typeof e["x"] === "number" &&
+                typeof e["y"] === "number" &&
+                typeof e["z"] === "number" &&
+                (typeof e["yaw"] === "undefined" ||
+                    typeof e["yaw"] === "number") &&
+                (typeof e["pitch"] === "undefined" ||
+                    typeof e["pitch"] === "number")
+            )) &&
+        (typeof typedObj["data"]["dimChunkCounts"] === "undefined" ||
+            (typedObj["data"]["dimChunkCounts"] !== null &&
+                typeof typedObj["data"]["dimChunkCounts"] === "object" ||
+                typeof typedObj["data"]["dimChunkCounts"] === "function") &&
+            Object.entries<any>(typedObj["data"]["dimChunkCounts"])
+                .every(([key, value]) => (typeof value === "number" &&
+                    typeof key === "string"))) &&
+        (typeof typedObj["data"]["dimForceCounts"] === "undefined" ||
+            (typedObj["data"]["dimForceCounts"] !== null &&
+                typeof typedObj["data"]["dimForceCounts"] === "object" ||
+                typeof typedObj["data"]["dimForceCounts"] === "function") &&
+            Object.entries<any>(typedObj["data"]["dimForceCounts"])
+                .every(([key, value]) => (typeof value === "number" &&
+                    typeof key === "string"))) &&
+        (typeof typedObj["data"]["dimMachineCounts"] === "undefined" ||
+            (typedObj["data"]["dimMachineCounts"] !== null &&
+                typeof typedObj["data"]["dimMachineCounts"] === "object" ||
+                typeof typedObj["data"]["dimMachineCounts"] === "function") &&
+            Object.entries<any>(typedObj["data"]["dimMachineCounts"])
+                .every(([key, value]) => (typeof value === "number" &&
+                    typeof key === "string"))) &&
+        (typeof typedObj["data"]["lazy"] === "undefined" ||
+            typedObj["data"]["lazy"] === false ||
+            typedObj["data"]["lazy"] === true) &&
         (typeof typedObj["data"]["serverTick"] === "undefined" ||
             typeof typedObj["data"]["serverTick"] === "number") &&
         (typeof typedObj["data"]["tps"] === "undefined" ||
@@ -1133,6 +1241,9 @@ export function isDataWorldUpdate(obj: unknown): obj is DataWorldUpdate {
                 typeof e["cy"] === "number" &&
                 typeof e["cz"] === "number" &&
                 typeof e["hash"] === "string" &&
+                (typeof e["forceLoaded"] === "undefined" ||
+                    e["forceLoaded"] === false ||
+                    e["forceLoaded"] === true) &&
                 Array.isArray(e["palette"]) &&
                 e["palette"].every((e: any) =>
                     typeof e === "string"
@@ -1140,7 +1251,72 @@ export function isDataWorldUpdate(obj: unknown): obj is DataWorldUpdate {
                 Array.isArray(e["rle"]) &&
                 e["rle"].every((e: any) =>
                     typeof e === "number"
-                )
+                ) &&
+                (typeof e["teVisuals"] === "undefined" ||
+                    Array.isArray(e["teVisuals"]) &&
+                    e["teVisuals"].every((e: any) =>
+                        (e !== null &&
+                            typeof e === "object" ||
+                            typeof e === "function") &&
+                        typeof e["idx"] === "number" &&
+                        (e["type"] === "gt_machine" ||
+                            e["type"] === "gt_pipe" ||
+                            e["type"] === "gt_frame" ||
+                            e["type"] === "eio_conduit" ||
+                            e["type"] === "te_faces") &&
+                        (typeof e["cutout"] === "undefined" ||
+                            e["cutout"] === false ||
+                            e["cutout"] === true) &&
+                        (typeof e["cross"] === "undefined" ||
+                            e["cross"] === false ||
+                            e["cross"] === true) &&
+                        (typeof e["chest"] === "undefined" ||
+                            e["chest"] === false ||
+                            e["chest"] === true) &&
+                        (typeof e["pipeKind"] === "undefined" ||
+                            e["pipeKind"] === "item" ||
+                            e["pipeKind"] === "fluid" ||
+                            e["pipeKind"] === "cable" ||
+                            e["pipeKind"] === "logistics") &&
+                        (typeof e["tier"] === "undefined" ||
+                            typeof e["tier"] === "number") &&
+                        (typeof e["facing"] === "undefined" ||
+                            typeof e["facing"] === "number") &&
+                        (typeof e["active"] === "undefined" ||
+                            e["active"] === false ||
+                            e["active"] === true) &&
+                        (typeof e["overlay"] === "undefined" ||
+                            typeof e["overlay"] === "string") &&
+                        (typeof e["sides"] === "undefined" ||
+                            Array.isArray(e["sides"]) &&
+                            e["sides"].every((e: any) =>
+                                Array.isArray(e) &&
+                                e.every((e: any) =>
+                                    typeof e === "string"
+                                )
+                            )) &&
+                        (typeof e["connMask"] === "undefined" ||
+                            typeof e["connMask"] === "number") &&
+                        (typeof e["thickness"] === "undefined" ||
+                            typeof e["thickness"] === "number") &&
+                        (typeof e["color"] === "undefined" ||
+                            typeof e["color"] === "string") &&
+                        (typeof e["insulated"] === "undefined" ||
+                            e["insulated"] === false ||
+                            e["insulated"] === true) &&
+                        (typeof e["facade"] === "undefined" ||
+                            typeof e["facade"] === "string") &&
+                        (typeof e["conduits"] === "undefined" ||
+                            Array.isArray(e["conduits"]) &&
+                            e["conduits"].every((e: any) =>
+                                (e !== null &&
+                                    typeof e === "object" ||
+                                    typeof e === "function") &&
+                                typeof e["kind"] === "string" &&
+                                typeof e["conduitMask"] === "number" &&
+                                typeof e["extMask"] === "number"
+                            ))
+                    ))
             )) &&
         (typeof typedObj["data"]["removedSubChunks"] === "undefined" ||
             Array.isArray(typedObj["data"]["removedSubChunks"]) &&
@@ -1214,6 +1390,43 @@ export function isDataWorldUpdate(obj: unknown): obj is DataWorldUpdate {
                     typeof e["heldItem"] === "string") &&
                 typeof e["updatedAt"] === "number"
             )) &&
+        (typeof typedObj["data"]["warps"] === "undefined" ||
+            Array.isArray(typedObj["data"]["warps"]) &&
+            typedObj["data"]["warps"].every((e: any) =>
+                (e !== null &&
+                    typeof e === "object" ||
+                    typeof e === "function") &&
+                typeof e["name"] === "string" &&
+                typeof e["dim"] === "number" &&
+                typeof e["x"] === "number" &&
+                typeof e["y"] === "number" &&
+                typeof e["z"] === "number" &&
+                (typeof e["yaw"] === "undefined" ||
+                    typeof e["yaw"] === "number") &&
+                (typeof e["pitch"] === "undefined" ||
+                    typeof e["pitch"] === "number")
+            )) &&
+        (typeof typedObj["data"]["dimChunkCounts"] === "undefined" ||
+            (typedObj["data"]["dimChunkCounts"] !== null &&
+                typeof typedObj["data"]["dimChunkCounts"] === "object" ||
+                typeof typedObj["data"]["dimChunkCounts"] === "function") &&
+            Object.entries<any>(typedObj["data"]["dimChunkCounts"])
+                .every(([key, value]) => (typeof value === "number" &&
+                    typeof key === "string"))) &&
+        (typeof typedObj["data"]["dimForceCounts"] === "undefined" ||
+            (typedObj["data"]["dimForceCounts"] !== null &&
+                typeof typedObj["data"]["dimForceCounts"] === "object" ||
+                typeof typedObj["data"]["dimForceCounts"] === "function") &&
+            Object.entries<any>(typedObj["data"]["dimForceCounts"])
+                .every(([key, value]) => (typeof value === "number" &&
+                    typeof key === "string"))) &&
+        (typeof typedObj["data"]["dimMachineCounts"] === "undefined" ||
+            (typedObj["data"]["dimMachineCounts"] !== null &&
+                typeof typedObj["data"]["dimMachineCounts"] === "object" ||
+                typeof typedObj["data"]["dimMachineCounts"] === "function") &&
+            Object.entries<any>(typedObj["data"]["dimMachineCounts"])
+                .every(([key, value]) => (typeof value === "number" &&
+                    typeof key === "string"))) &&
         (typeof typedObj["data"]["serverTick"] === "undefined" ||
             typeof typedObj["data"]["serverTick"] === "number") &&
         (typeof typedObj["data"]["tps"] === "undefined" ||

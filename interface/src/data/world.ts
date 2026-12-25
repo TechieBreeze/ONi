@@ -16,8 +16,14 @@ export interface WorldTileVisual {
     /** Local subchunk voxel index: y*256 + z*16 + x (0..4095) */
     idx: number
     type: "gt_machine" | "gt_pipe" | "gt_frame" | "eio_conduit" | "te_faces"
-    /** True when te_faces should render on alpha-cutout layer (e.g. Forestry TileLeaves) */
+    /** True when te_faces should render on alpha-cutout layer (e.g. Forestry TileLeaves / CropsNH) */
     cutout?: boolean
+    /** True when te_faces should render as crossed-X plant/crop billboards (e.g. CropsNH) */
+    cross?: boolean
+    /** True when te_faces should render as an inset 3D chest box with front latch (e.g. IronChest) */
+    chest?: boolean
+    /** Optional GT/Logistics pipe sub-kind for authentic collars and open ends */
+    pipeKind?: "item" | "fluid" | "cable" | "logistics"
     /** GT tier: -2=Steel, -1=Bronze, 0=ULV, 1=LV, 2=MV, 3=HV, 4=EV, 5=IV, 6=LuV, 7=ZPM, 8=UV */
     tier?: number
     /** ForgeDirection ordinal: 0=-Y, 1=+Y, 2=-Z(N), 3=+Z(S), 4=-X(W), 5=+X(E) */
@@ -114,6 +120,12 @@ export interface WorldSnapshot {
     machines: WorldMachine[]
     players: WorldPlayer[]
     warps?: WorldWarp[]
+    /** Per-dimension counts sent in lightweight metadata init before lazy-loading subchunks */
+    dimChunkCounts?: Record<string, number>
+    dimForceCounts?: Record<string, number>
+    dimMachineCounts?: Record<string, number>
+    /** True when subChunks/machines were omitted for lazy per-dimension HTTP fetching */
+    lazy?: boolean
     serverTick?: number
     tps?: number
     updatedAt: number
@@ -127,6 +139,9 @@ export interface WorldDelta {
     removedMachines?: string[]
     players?: WorldPlayer[]
     warps?: WorldWarp[]
+    dimChunkCounts?: Record<string, number>
+    dimForceCounts?: Record<string, number>
+    dimMachineCounts?: Record<string, number>
     serverTick?: number
     tps?: number
     updatedAt: number

@@ -39,6 +39,8 @@ public class TileVisualInspector {
     private static Class<?> gtBasicMachineClass;
     private static Class<?> gtBasicGeneratorClass;
     private static Class<?> gtCableClass;
+    private static Class<?> gtItemPipeClass;
+    private static Class<?> gtFluidPipeClass;
     private static Class<?> gtFrameClass;
     private static Method gtGetFrontFacing;
     private static Method gtIsActive;
@@ -102,6 +104,23 @@ public class TileVisualInspector {
     // StorageDrawers reflection
     private static Class<?> storageDrawersClass;
     private static Method drawersGetDirection;
+
+    // IronChest reflection
+    private static Class<?> ironChestClass;
+    private static Method ironChestGetFacing;
+    private static Method ironChestGetType;
+
+    // CropsNH reflection
+    private static Class<?> cropsNhTileClass;
+    private static Method cropsNhHasCrop;
+    private static Method cropsNhGetSeed;
+    private static Method cropsNhGetGrowthPercent;
+    private static Method seedGetCrop;
+    private static Method cropCardGetId;
+
+    // LogisticsPipes reflection
+    private static Class<?> lpPipeTileClass;
+    private static Field lpPipeConnsBuffer;
 
     private static final String[] GT_DYE_HEX = new String[] {
         "#1f2937", "#dc2626", "#16a34a", "#78350f",
@@ -202,6 +221,14 @@ public class TileVisualInspector {
         } catch (Throwable ignored) {}
 
         try {
+            gtItemPipeClass = Class.forName("gregtech.api.metatileentity.implementations.MTEItemPipe");
+        } catch (Throwable ignored) {}
+
+        try {
+            gtFluidPipeClass = Class.forName("gregtech.api.metatileentity.implementations.MTEFluidPipe");
+        } catch (Throwable ignored) {}
+
+        try {
             gtFrameClass = Class.forName("gregtech.api.metatileentity.implementations.MTEFrame");
         } catch (Throwable ignored) {}
 
@@ -233,6 +260,28 @@ public class TileVisualInspector {
         try {
             storageDrawersClass = Class.forName("com.jaquadro.minecraft.storagedrawers.block.tile.TileEntityDrawers");
             drawersGetDirection = findMethod(storageDrawersClass, "getDirection");
+        } catch (Throwable ignored) {}
+
+        try {
+            ironChestClass = Class.forName("cpw.mods.ironchest.TileEntityIronChest");
+            ironChestGetFacing = findMethod(ironChestClass, "getFacing");
+            ironChestGetType = findMethod(ironChestClass, "getType");
+        } catch (Throwable ignored) {}
+
+        try {
+            cropsNhTileClass = Class.forName("com.gtnewhorizon.cropsnh.tileentity.TileEntityCropSticks");
+            cropsNhHasCrop = findMethod(cropsNhTileClass, "hasCrop");
+            cropsNhGetSeed = findMethod(cropsNhTileClass, "getSeed");
+            cropsNhGetGrowthPercent = findMethod(cropsNhTileClass, "getGrowthPercent");
+            Class<?> iSeedData = Class.forName("com.gtnewhorizon.cropsnh.api.ISeedData");
+            seedGetCrop = findMethod(iSeedData, "getCrop");
+            Class<?> iCropCard = Class.forName("com.gtnewhorizon.cropsnh.api.ICropCard");
+            cropCardGetId = findMethod(iCropCard, "getId");
+        } catch (Throwable ignored) {}
+
+        try {
+            lpPipeTileClass = Class.forName("logisticspipes.pipes.basic.LogisticsTileGenericPipe");
+            lpPipeConnsBuffer = findDeclaredField(lpPipeTileClass, "pipeConnectionsBuffer");
         } catch (Throwable ignored) {}
     }
 
@@ -396,6 +445,7 @@ public class TileVisualInspector {
         if (s.contains("plasma arc")) return "plasma_arc_furnace";
         if (s.contains("arc furnace")) return "arc_furnace";
         if (s.contains("electric furnace")) return "electric_furnace";
+        if (s.contains("furnace") && !s.contains("blast") && !s.contains("steam")) return "electric_furnace";
         if (s.contains("autoclave")) return "autoclave";
         if (s.contains("bending") || s.contains("bender")) return "bender";
         if (s.contains("packager") || s.contains("boxinator")) return "boxinator";
@@ -415,7 +465,7 @@ public class TileVisualInspector {
         if (s.contains("mixer")) return "mixer";
         if (s.contains("polarizer")) return "polarizer";
         if (s.contains("brewery") || s.contains("brewer")) return "potionbrewer";
-        if (s.contains("forming press") || s.contains("press")) return "press";
+        if (s.contains("forming press") || (s.contains("press") && !s.contains("pressure") && !s.contains("compressor"))) return "press";
         if (s.contains("pump")) return "pump";
         if (s.contains("recycler")) return "recycler";
         if (s.contains("sifter")) return "sifter";
@@ -494,6 +544,15 @@ public class TileVisualInspector {
         if (storageDrawersClass != null && storageDrawersClass.isInstance(te)) {
             return inspectStorageDrawer(te, localIdx);
         }
+        if (ironChestClass != null && ironChestClass.isInstance(te)) {
+            return inspectIronChest(te, localIdx);
+        }
+        if (cropsNhTileClass != null && cropsNhTileClass.isInstance(te)) {
+            return inspectCropsNh(te, localIdx);
+        }
+        if (lpPipeTileClass != null && lpPipeTileClass.isInstance(te)) {
+            return inspectLogisticsPipe(te, localIdx);
+        }
         return null;
     }
 
@@ -515,8 +574,15 @@ public class TileVisualInspector {
                 obj.addProperty("connMask", connMask);
                 obj.addProperty("thickness", Math.round(thickness * 100.0f) / 100.0f);
 
-                if (gtCableClass != null && mte != null && gtCableClass.isInstance(mte) && cableMInsulated != null) {
-                    if (cableMInsulated.getBoolean(mte)) obj.addProperty("insulated", true);
+                if (gtCableClass != null && mte != null && gtCableClass.isInstance(mte)) {
+                    obj.addProperty("pipeKind", "cable");
+                    if (cableMInsulated != null && cableMInsulated.getBoolean(mte)) {
+                        obj.addProperty("insulated", true);
+                    }
+                } else if (gtItemPipeClass != null && mte != null && gtItemPipeClass.isInstance(mte)) {
+                    obj.addProperty("pipeKind", "item");
+                } else if (gtFluidPipeClass != null && mte != null && gtFluidPipeClass.isInstance(mte)) {
+                    obj.addProperty("pipeKind", "fluid");
                 }
             }
 
@@ -629,39 +695,76 @@ public class TileVisualInspector {
                 if (anyResolved) sidesArr = candidate;
             }
 
-            // 3. MTEBasicMachine (and other single-block tiered machines where mTextures == null on server):
-            //    Use exact tier hull + real mMainFacing front overlay + real outputFacing pipe port!
+            // 3. MTEBasicMachine & Steam machines (where mTextures == null on dedicated server):
+            //    Use exact Bronze/Steel/Tier hull + real mMainFacing front overlay + real outputFacing pipe port!
             if (sidesArr == null) {
-                String tName = tierName(tier);
+                String lowerBoth = (clsName + " " + localName).toLowerCase();
+                boolean isSteam = lowerBoth.contains("steam") || clsName.contains("Bronze") || clsName.contains("BasicMachineSteel");
+                boolean isHighPressure = lowerBoth.contains("high pressure") || lowerBoth.contains("steel");
+                boolean isBoiler = lowerBoth.contains("boiler");
+                String tName = isSteam ? (isHighPressure ? "steel" : "bronze") : tierName(tier);
                 String tintSuffix = sprayHex != null ? sprayHex : "";
-                String folder = resolveBasicMachineFolder(clsName, localName);
                 String suffix = active ? "_active" : "";
                 String glowMark = active ? "!" : "";
 
-                JsonArray candidate = new JsonArray();
-                for (int s = 0; s < 6; s++) {
-                    JsonArray layerArr = new JsonArray();
-                    String hullFace = s == 0 ? "bottom" : s == 1 ? "top" : "side";
-                    layerArr.add(new JsonPrimitive("i:gregtech:iconsets/machine_" + tName + "_" + hullFace + tintSuffix));
+                if (isSteam && !isBoiler) {
+                    String steamOverlay = null;
+                    if (lowerBoth.contains("alloy smelter")) steamOverlay = "steam_alloy_smelter";
+                    else if (lowerBoth.contains("furnace")) steamOverlay = "steam_furnace";
+                    else if (lowerBoth.contains("compressor")) steamOverlay = "steam_compressor";
+                    else if (lowerBoth.contains("extractor")) steamOverlay = "steam_extractor";
+                    else if (lowerBoth.contains("forge hammer") || lowerBoth.contains("hammer")) steamOverlay = "steam_forge_hammer";
+                    else if (lowerBoth.contains("macerator")) steamOverlay = "steam_macerator";
+                    else if (lowerBoth.contains("washer")) steamOverlay = "steam_washer";
 
-                    if (s == mainFacing) {
-                        if (folder != null) {
-                            layerArr.add(new JsonPrimitive("i:gregtech:basicmachines/" + folder + "/overlay_front" + suffix + glowMark));
-                        } else if (clsName.toLowerCase().contains("battery") || clsName.toLowerCase().contains("transformer")) {
-                            layerArr.add(new JsonPrimitive("i:gregtech:iconsets/overlay_energy_out"));
-                        } else {
-                            layerArr.add(new JsonPrimitive("i:gregtech:iconsets/overlay_screen" + glowMark));
+                    JsonArray candidate = new JsonArray();
+                    for (int s = 0; s < 6; s++) {
+                        JsonArray layerArr = new JsonArray();
+                        String hullFace = s == 0 ? "bottom" : s == 1 ? "top" : "side";
+                        layerArr.add(new JsonPrimitive("i:gregtech:iconsets/machine_" + tName + "_" + hullFace + tintSuffix));
+                        if (s == mainFacing && steamOverlay != null) {
+                            layerArr.add(new JsonPrimitive("i:gregtech:iconsets/overlay_front_" + steamOverlay + suffix + glowMark));
+                        } else if (s == outputFacing && gtBasicMachineClass != null && gtBasicMachineClass.isInstance(mte)) {
+                            layerArr.add(new JsonPrimitive("i:gregtech:iconsets/overlay_pipe_out"));
+                        } else if (s == 1 && steamOverlay != null) {
+                            layerArr.add(new JsonPrimitive("i:gregtech:iconsets/overlay_top_" + steamOverlay + suffix));
                         }
-                    } else if (s == outputFacing && gtBasicMachineClass != null && gtBasicMachineClass.isInstance(mte)) {
-                        layerArr.add(new JsonPrimitive("i:gregtech:iconsets/overlay_pipe_out"));
-                    } else if (s == 1 && folder != null) {
-                        layerArr.add(new JsonPrimitive("i:gregtech:basicmachines/" + folder + "/overlay_top" + suffix));
-                    } else if (s >= 2 && folder != null) {
-                        layerArr.add(new JsonPrimitive("i:gregtech:basicmachines/" + folder + "/overlay_side" + suffix));
+                        candidate.add(layerArr);
                     }
-                    candidate.add(layerArr);
+                    sidesArr = candidate;
+                } else {
+                    String folder = resolveBasicMachineFolder(clsName, localName);
+                    String hullPrefix = isBoiler
+                        ? (isHighPressure ? "i:gregtech:iconsets/machine_steelbricks_" : "i:gregtech:iconsets/machine_bronzebricks_")
+                        : "i:gregtech:iconsets/machine_" + tName + "_";
+
+                    JsonArray candidate = new JsonArray();
+                    for (int s = 0; s < 6; s++) {
+                        JsonArray layerArr = new JsonArray();
+                        String hullFace = s == 0 ? "bottom" : s == 1 ? "top" : "side";
+                        layerArr.add(new JsonPrimitive(hullPrefix + hullFace + tintSuffix));
+
+                        if (s == mainFacing) {
+                            if (isBoiler) {
+                                layerArr.add(new JsonPrimitive("i:gregtech:iconsets/overlay_front_large_boiler" + suffix + glowMark));
+                            } else if (folder != null) {
+                                layerArr.add(new JsonPrimitive("i:gregtech:basicmachines/" + folder + "/overlay_front" + suffix + glowMark));
+                            } else if (lowerBoth.contains("battery") || lowerBoth.contains("transformer")) {
+                                layerArr.add(new JsonPrimitive("i:gregtech:iconsets/overlay_energy_out"));
+                            } else {
+                                layerArr.add(new JsonPrimitive("i:gregtech:iconsets/overlay_screen" + glowMark));
+                            }
+                        } else if (s == outputFacing && gtBasicMachineClass != null && gtBasicMachineClass.isInstance(mte)) {
+                            layerArr.add(new JsonPrimitive("i:gregtech:iconsets/overlay_pipe_out"));
+                        } else if (s == 1 && folder != null) {
+                            layerArr.add(new JsonPrimitive("i:gregtech:basicmachines/" + folder + "/overlay_top" + suffix));
+                        } else if (s >= 2 && folder != null) {
+                            layerArr.add(new JsonPrimitive("i:gregtech:basicmachines/" + folder + "/overlay_side" + suffix));
+                        }
+                        candidate.add(layerArr);
+                    }
+                    sidesArr = candidate;
                 }
-                sidesArr = candidate;
             }
 
             if (sidesArr != null) {
@@ -800,6 +903,105 @@ public class TileVisualInspector {
             obj.addProperty("idx", localIdx);
             obj.addProperty("type", "te_faces");
             obj.add("sides", sides);
+            return obj;
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    private static JsonObject inspectIronChest(TileEntity te, int localIdx) {
+        try {
+            int dir = ironChestGetFacing != null ? ((Number) ironChestGetFacing.invoke(te)).intValue() : 3;
+            if (dir < 2 || dir > 5) dir = 3;
+            String tier = "iron";
+            if (ironChestGetType != null) {
+                Object t = ironChestGetType.invoke(te);
+                if (t != null) {
+                    String n = t.toString().toLowerCase();
+                    if (n.equals("steel")) tier = "darksteel";
+                    else if (n.equals("wood")) tier = "iron";
+                    else tier = n;
+                }
+            }
+            String front = "i:ironchest:" + tier + "_front";
+            String side = "i:ironchest:" + tier + "_side";
+            String top = "i:ironchest:" + tier + "_top";
+
+            JsonArray sides = new JsonArray();
+            for (int s = 0; s < 6; s++) {
+                JsonArray arr = new JsonArray();
+                if (s == 0 || s == 1) arr.add(new JsonPrimitive(top));
+                else if (s == dir) arr.add(new JsonPrimitive(front));
+                else arr.add(new JsonPrimitive(side));
+                sides.add(arr);
+            }
+            JsonObject obj = new JsonObject();
+            obj.addProperty("idx", localIdx);
+            obj.addProperty("type", "te_faces");
+            obj.addProperty("chest", true);
+            obj.addProperty("facing", dir);
+            if ("crystal".equals(tier)) obj.addProperty("cutout", true);
+            obj.add("sides", sides);
+            return obj;
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    private static JsonObject inspectCropsNh(TileEntity te, int localIdx) {
+        try {
+            JsonArray layers = new JsonArray();
+            layers.add(new JsonPrimitive("i:cropsnh:cropsticks"));
+
+            boolean hasCrop = cropsNhHasCrop != null && Boolean.TRUE.equals(cropsNhHasCrop.invoke(te));
+            if (hasCrop && cropsNhGetSeed != null) {
+                Object seed = cropsNhGetSeed.invoke(te);
+                Object crop = (seed != null && seedGetCrop != null) ? seedGetCrop.invoke(seed) : null;
+                String cropId = (crop != null && cropCardGetId != null) ? String.valueOf(cropCardGetId.invoke(crop)) : null;
+                if (cropId != null && !cropId.isEmpty()) {
+                    float pct = 1.0f;
+                    if (cropsNhGetGrowthPercent != null) {
+                        Object pObj = cropsNhGetGrowthPercent.invoke(te);
+                        if (pObj instanceof Number) pct = ((Number) pObj).floatValue();
+                    }
+                    int stage = Math.max(1, Math.min(4, 1 + Math.round(pct * 3.0f)));
+                    layers.add(new JsonPrimitive("i:cropsnh:crops/" + cropId.toLowerCase() + "/" + stage));
+                }
+            }
+
+            JsonArray sides = new JsonArray();
+            sides.add(layers);
+            JsonObject obj = new JsonObject();
+            obj.addProperty("idx", localIdx);
+            obj.addProperty("type", "te_faces");
+            obj.addProperty("cutout", true);
+            obj.addProperty("cross", true);
+            obj.add("sides", sides);
+            return obj;
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    private static JsonObject inspectLogisticsPipe(TileEntity te, int localIdx) {
+        try {
+            int connMask = 0;
+            if (lpPipeConnsBuffer != null) {
+                Object raw = lpPipeConnsBuffer.get(te);
+                if (raw instanceof boolean[]) {
+                    boolean[] arr = (boolean[]) raw;
+                    for (int i = 0; i < Math.min(6, arr.length); i++) {
+                        if (arr[i]) connMask |= (1 << i);
+                    }
+                }
+            }
+            JsonObject obj = new JsonObject();
+            obj.addProperty("idx", localIdx);
+            obj.addProperty("type", "gt_pipe");
+            obj.addProperty("pipeKind", "logistics");
+            obj.addProperty("connMask", connMask);
+            obj.addProperty("thickness", 0.44f);
+            obj.addProperty("color", "#7dd3fc");
             return obj;
         } catch (Throwable ignored) {
             return null;

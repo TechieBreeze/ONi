@@ -23,6 +23,8 @@ const RUNTIME_DATA_FILES = [
     "backend/data/event/event.json",
     "backend/data/redstone/redstone.json",
     "backend/data/layout/overview.json",
+    "backend/data/world/atlas.png",
+    "backend/data/world/atlas-map.json",
 ];
 function resolveRepoRoot() {
     const parent = path.resolve(process.cwd(), "..");
@@ -125,26 +127,43 @@ async function buildFetchCandidates(repoRoot, config) {
     }
     return candidates;
 }
+let inFlightFetch = null;
 async function fetchOriginWithFallback(repoRoot, branch, config, timeoutPerTryMs = 15000, logFn) {
-    const candidates = await buildFetchCandidates(repoRoot, config);
-    const refspec = `refs/heads/${branch}:refs/remotes/origin/${branch}`;
-    let lastErr = null;
-    for (const c of candidates) {
-        try {
-            if (logFn)
-                logFn(`尝试从 ${c.label} 拉取 ${branch}...`);
-            await git(repoRoot, ["-c", "http.version=HTTP/1.1", "fetch", c.url, refspec, "--quiet"], timeoutPerTryMs);
-            if (logFn)
-                logFn(`拉取成功 (${c.label})`);
-            return c.label;
+    if (inFlightFetch) {
+        if (logFn)
+            logFn("等待并发 git fetch 完成...");
+        return inFlightFetch;
+    }
+    const run = (async () => {
+        const candidates = await buildFetchCandidates(repoRoot, config);
+        const refspec = `+refs/heads/${branch}:refs/remotes/origin/${branch}`;
+        let lastErr = null;
+        for (const c of candidates) {
+            try {
+                if (logFn)
+                    logFn(`尝试从 ${c.label} 拉取 ${branch}...`);
+                await git(repoRoot, ["-c", "http.version=HTTP/1.1", "fetch", c.url, refspec, "--quiet"], timeoutPerTryMs);
+                if (logFn)
+                    logFn(`拉取成功 (${c.label})`);
+                return c.label;
+            }
+            catch (err) {
+                lastErr = err;
+                if (logFn)
+                    logFn(`${c.label} 拉取失败，尝试下一个源: ${err?.message || err}`);
+            }
         }
-        catch (err) {
-            lastErr = err;
-            if (logFn)
-                logFn(`${c.label} 拉取失败，尝试下一个源: ${err?.message || err}`);
+        throw lastErr || new Error("All git fetch sources failed");
+    })();
+    inFlightFetch = run;
+    try {
+        return await run;
+    }
+    finally {
+        if (inFlightFetch === run) {
+            inFlightFetch = null;
         }
     }
-    throw lastErr || new Error("All git fetch sources failed");
 }
 async function checkUpdates(config) {
     const repoRoot = resolveRepoRoot();
@@ -241,8 +260,8 @@ async function executeSelfUpdate(config, options) {
             const ifDir = path.join(repoRoot, "interface");
             if (hasChange("interface/package.json") || hasChange("interface/package-lock.json")) {
                 status.step = "安装 @oni/interface 依赖";
-                appendLog("执行 interface: npm install");
-                await runCommandStreaming("npm", ["install"], ifDir);
+                appendLog("执行 interface: npm install --include=dev");
+                await runCommandStreaming("npm", ["install", "--include=dev"], ifDir);
             }
             status.step = "构建 @oni/interface";
             appendLog("执行 interface: npm run build");
@@ -253,8 +272,8 @@ async function executeSelfUpdate(config, options) {
             const feDir = path.join(repoRoot, "frontend");
             if (hasChange("frontend/package.json") || hasChange("frontend/package-lock.json")) {
                 status.step = "安装前端依赖";
-                appendLog("执行 frontend: npm install");
-                await runCommandStreaming("npm", ["install"], feDir);
+                appendLog("执行 frontend: npm install --include=dev");
+                await runCommandStreaming("npm", ["install", "--include=dev"], feDir);
             }
             status.step = "构建前端 SPA";
             appendLog("执行 frontend: npm run build");
@@ -265,8 +284,8 @@ async function executeSelfUpdate(config, options) {
             const beDir = path.join(repoRoot, "backend");
             if (hasChange("backend/package.json") || hasChange("backend/package-lock.json")) {
                 status.step = "安装后端依赖";
-                appendLog("执行 backend: npm install");
-                await runCommandStreaming("npm", ["install"], beDir);
+                appendLog("执行 backend: npm install --include=dev");
+                await runCommandStreaming("npm", ["install", "--include=dev"], beDir);
             }
             status.step = "构建后端服务";
             appendLog("执行 backend: npm run build");

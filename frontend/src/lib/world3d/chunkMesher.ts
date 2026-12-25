@@ -246,6 +246,13 @@ function emitUniformBox(
   emitSubBoxFaces(buf, [uv, uv, uv, uv, uv, uv], emissive, wx, wy, wz, x0, y0, z0, x1, y1, z1)
 }
 
+function topRotStepsForFacing(facing?: number): number {
+  if (facing === 5) return 1 // East (+X) -> 90° CW
+  if (facing === 3) return 2 // South (+Z) -> 180°
+  if (facing === 4) return 3 // West (-X) -> 270° CW
+  return 0 // North (-Z) or vertical -> 0°
+}
+
 function emitFaceDecal(
   buf: MeshBuffers,
   faceIdx: number,
@@ -254,7 +261,8 @@ function emitFaceDecal(
   wx: number,
   wy: number,
   wz: number,
-  offset = 0.004
+  offset = 0.004,
+  uvRotSteps = 0
 ) {
   const face = FACES[faceIdx]
   const eps = offset
@@ -269,15 +277,17 @@ function emitFaceDecal(
     [uv.u1, uv.v1],
     [uv.u0, uv.v1],
   ]
+  const rot = uvRotSteps & 3
   for (let c = 0; c < 4; c++) {
     const k = face.corners[c]
+    const cuv = cornerUvs[(c + rot) & 3]
     buf.pos.push(
       wx + k[0] + face.dir[0] * eps,
       wy + k[1] + face.dir[1] * eps,
       wz + k[2] + face.dir[2] * eps
     )
     buf.norm.push(face.dir[0], face.dir[1], face.dir[2])
-    buf.uv.push(cornerUvs[c][0], cornerUvs[c][1])
+    buf.uv.push(cuv[0], cuv[1])
     buf.col.push(r, g, b)
   }
   buf.idx.push(vStart, vStart + 1, vStart + 2, vStart, vStart + 2, vStart + 3)
@@ -306,8 +316,9 @@ function emitHollowFrame(buf: MeshBuffers, uv: FaceUV, wx: number, wy: number, w
 }
 
 /**
- * Emits a GT5u pipe / cable using the EXACT 6-bit ForgeDirection connection bitmask from server!
+ * Emits a GT5u pipe / cable / LogisticsPipe using the EXACT 6-bit ForgeDirection connection bitmask!
  * bit 0=-Y, 1=+Y, 2=-Z(N), 3=+Z(S), 4=-X(W), 5=+X(E)
+ * For item/fluid/logistics pipes, adds flanged collars at connected ends and hollow dark openings on open ends!
  */
 function emitPipeByMask(
   buf: MeshBuffers,
@@ -316,18 +327,108 @@ function emitPipeByMask(
   wy: number,
   wz: number,
   connMask: number,
-  thickness: number
+  thickness: number,
+  openUv?: FaceUV,
+  withCollars = false
 ) {
-  const half = Math.max(0.08, Math.min(0.44, thickness * 0.5))
+  const half = Math.max(0.08, Math.min(0.42, thickness * 0.5))
   const lo = 0.5 - half
   const hi = 0.5 + half
-  emitUniformBox(buf, uv, false, wx, wy, wz, lo, lo, lo, hi, hi, hi)
-  if ((connMask & 1) !== 0) emitUniformBox(buf, uv, false, wx, wy, wz, lo, 0, lo, hi, lo, hi)     // -Y
-  if ((connMask & 2) !== 0) emitUniformBox(buf, uv, false, wx, wy, wz, lo, hi, lo, hi, 1, hi)     // +Y
-  if ((connMask & 4) !== 0) emitUniformBox(buf, uv, false, wx, wy, wz, lo, lo, 0, hi, hi, lo)     // -Z
-  if ((connMask & 8) !== 0) emitUniformBox(buf, uv, false, wx, wy, wz, lo, lo, hi, hi, hi, 1)     // +Z
-  if ((connMask & 16) !== 0) emitUniformBox(buf, uv, false, wx, wy, wz, 0, lo, lo, lo, hi, hi)    // -X
-  if ((connMask & 32) !== 0) emitUniformBox(buf, uv, false, wx, wy, wz, hi, lo, lo, 1, hi, hi)    // +X
+
+  // Center core: show hollow opening on unconnected ends of straight/dead-end item/fluid pipes
+  if (openUv) {
+    const coreFaces: [FaceUV, FaceUV, FaceUV, FaceUV, FaceUV, FaceUV] = [
+      (connMask & 2) === 0 ? openUv : uv,  // +Y
+      (connMask & 1) === 0 ? openUv : uv,  // -Y
+      (connMask & 32) === 0 ? openUv : uv, // +X
+      (connMask & 16) === 0 ? openUv : uv, // -X
+      (connMask & 8) === 0 ? openUv : uv,  // +Z
+      (connMask & 4) === 0 ? openUv : uv,  // -Z
+    ]
+    emitSubBoxFaces(buf, coreFaces, false, wx, wy, wz, lo, lo, lo, hi, hi, hi)
+  } else {
+    emitUniformBox(buf, uv, false, wx, wy, wz, lo, lo, lo, hi, hi, hi)
+  }
+
+  const cLo = Math.max(0.02, lo - 0.035)
+  const cHi = Math.min(0.98, hi + 0.035)
+  const cT = 0.06
+
+  if ((connMask & 1) !== 0) {
+    emitUniformBox(buf, uv, false, wx, wy, wz, lo, 0, lo, hi, lo, hi)
+    if (withCollars) emitUniformBox(buf, uv, false, wx, wy, wz, cLo, 0, cLo, cHi, cT, cHi)
+  }
+  if ((connMask & 2) !== 0) {
+    emitUniformBox(buf, uv, false, wx, wy, wz, lo, hi, lo, hi, 1, hi)
+    if (withCollars) emitUniformBox(buf, uv, false, wx, wy, wz, cLo, 1 - cT, cLo, cHi, 1, cHi)
+  }
+  if ((connMask & 4) !== 0) {
+    emitUniformBox(buf, uv, false, wx, wy, wz, lo, lo, 0, hi, hi, lo)
+    if (withCollars) emitUniformBox(buf, uv, false, wx, wy, wz, cLo, cLo, 0, cHi, cHi, cT)
+  }
+  if ((connMask & 8) !== 0) {
+    emitUniformBox(buf, uv, false, wx, wy, wz, lo, lo, hi, hi, hi, 1)
+    if (withCollars) emitUniformBox(buf, uv, false, wx, wy, wz, cLo, cLo, 1 - cT, cHi, cHi, 1)
+  }
+  if ((connMask & 16) !== 0) {
+    emitUniformBox(buf, uv, false, wx, wy, wz, 0, lo, lo, lo, hi, hi)
+    if (withCollars) emitUniformBox(buf, uv, false, wx, wy, wz, 0, cLo, cLo, cT, cHi, cHi)
+  }
+  if ((connMask & 32) !== 0) {
+    emitUniformBox(buf, uv, false, wx, wy, wz, hi, lo, lo, 1, hi, hi)
+    if (withCollars) emitUniformBox(buf, uv, false, wx, wy, wz, 1 - cT, cLo, cLo, 1, cHi, cHi)
+  }
+}
+
+/**
+ * Emits a real 3D directional chest (inset box + optional lid seam + protruding metal front latch).
+ * facing: ForgeDirection 2=North(-Z), 3=South(+Z), 4=West(-X), 5=East(+X)
+ */
+function emitChest3D(
+  buf: MeshBuffers,
+  faces: [FaceUV, FaceUV, FaceUV, FaceUV, FaceUV, FaceUV],
+  atlas: TextureAtlasManager,
+  wx: number,
+  wy: number,
+  wz: number,
+  facing: number,
+  drawSeam = true
+) {
+  emitSubBoxFaces(buf, faces, false, wx, wy, wz, 0.0625, 0, 0.0625, 0.9375, 0.875, 0.9375)
+  const dir = facing >= 2 && facing <= 5 ? facing : 3
+  if (drawSeam) {
+    const trimUv = atlas.getTintedMetalUv("#475569")
+    emitUniformBox(buf, trimUv, false, wx, wy, wz, 0.056, 0.56, 0.056, 0.944, 0.60, 0.944)
+  }
+  const latchUv = atlas.getTintedMetalUv("#e2e8f0")
+  if (dir === 2) emitUniformBox(buf, latchUv, false, wx, wy, wz, 0.4375, 0.4375, 0.0, 0.5625, 0.6875, 0.0625)
+  else if (dir === 3) emitUniformBox(buf, latchUv, false, wx, wy, wz, 0.4375, 0.4375, 0.9375, 0.5625, 0.6875, 1.0)
+  else if (dir === 4) emitUniformBox(buf, latchUv, false, wx, wy, wz, 0.0, 0.4375, 0.4375, 0.0625, 0.6875, 0.5625)
+  else emitUniformBox(buf, latchUv, false, wx, wy, wz, 0.9375, 0.4375, 0.4375, 1.0, 0.6875, 0.5625)
+}
+
+/**
+ * Emits a real 3D Minecraft Hopper (top basin + middle funnel + directional output spout by meta & 7).
+ */
+function emitHopper3D(
+  buf: MeshBuffers,
+  faces: [FaceUV, FaceUV, FaceUV, FaceUV, FaceUV, FaceUV],
+  wx: number,
+  wy: number,
+  wz: number,
+  meta: number
+) {
+  // Top wide basin
+  emitSubBoxFaces(buf, faces, false, wx, wy, wz, 0, 0.625, 0, 1, 1, 1)
+  // Middle tapered funnel
+  emitSubBoxFaces(buf, faces, false, wx, wy, wz, 0.25, 0.25, 0.25, 0.75, 0.625, 0.75)
+  // Directional spout (0=DOWN, 2=NORTH -Z, 3=SOUTH +Z, 4=WEST -X, 5=EAST +X)
+  const dir = meta & 7
+  if (dir === 2) emitSubBoxFaces(buf, faces, false, wx, wy, wz, 0.375, 0.25, 0, 0.625, 0.5, 0.25)
+  else if (dir === 3) emitSubBoxFaces(buf, faces, false, wx, wy, wz, 0.375, 0.25, 0.75, 0.625, 0.5, 1)
+  else if (dir === 4) emitSubBoxFaces(buf, faces, false, wx, wy, wz, 0, 0.25, 0.375, 0.25, 0.5, 0.625)
+  else if (dir === 5) emitSubBoxFaces(buf, faces, false, wx, wy, wz, 0.75, 0.25, 0.375, 1, 0.5, 0.625)
+  else emitSubBoxFaces(buf, faces, false, wx, wy, wz, 0.375, 0, 0.375, 0.625, 0.25, 0.625)
 }
 
 /**
@@ -387,22 +488,25 @@ function emitEnderIoBundle(
   if ((allExtMask & 32) !== 0) emitUniformBox(buf, plateUv, false, wx, wy, wz, 1 - pT, pLo, pLo, 1, pHi, pHi)
 }
 
-function emitCrossBillboard(
+function emitCrossUv(
   buf: MeshBuffers,
-  app: ResolvedBlockAppearance,
+  uv: FaceUV,
+  emissive: boolean,
   wx: number,
   wy: number,
-  wz: number
+  wz: number,
+  inset = 0.15
 ) {
-  const uv = app.faces[4]
-  const shade = app.emissive ? 1.1 : 0.92
+  const shade = emissive ? 1.1 : 0.92
   const r = Math.min(1.2, uv.tint[0] * shade)
   const g = Math.min(1.2, uv.tint[1] * shade)
   const b = Math.min(1.2, uv.tint[2] * shade)
 
+  const lo = inset
+  const hi = 1 - inset
   const quads: Array<[number, number, number][]> = [
-    [[0.15, 0, 0.15], [0.85, 0, 0.85], [0.85, 0.95, 0.85], [0.15, 0.95, 0.15]],
-    [[0.15, 0, 0.85], [0.85, 0, 0.15], [0.85, 0.95, 0.15], [0.15, 0.95, 0.85]],
+    [[lo, 0, lo], [hi, 0, hi], [hi, 0.95, hi], [lo, 0.95, lo]],
+    [[lo, 0, hi], [hi, 0, lo], [hi, 0.95, lo], [lo, 0.95, hi]],
   ]
   const uvs: [number, number][] = [
     [uv.u0, uv.v0],
@@ -421,6 +525,16 @@ function emitCrossBillboard(
     }
     buf.idx.push(vStart, vStart + 1, vStart + 2, vStart, vStart + 2, vStart + 3)
   }
+}
+
+function emitCrossBillboard(
+  buf: MeshBuffers,
+  app: ResolvedBlockAppearance,
+  wx: number,
+  wy: number,
+  wz: number
+) {
+  emitCrossUv(buf, app.faces[4], app.emissive, wx, wy, wz, 0.15)
 }
 
 /**
@@ -482,7 +596,7 @@ export function buildSubChunkGeometry(
     const n = getBlockAtLocal(lx, ly, lz)
     if (n.tv) {
       if (n.tv.type === "gt_machine") return 1
-      if (n.tv.type === "te_faces") return n.tv.cutout ? 0 : 1
+      if (n.tv.type === "te_faces") return n.tv.cutout || n.tv.cross || n.tv.chest ? 0 : 1
       if (n.tv.type === "eio_conduit" && n.tv.facade) return 1
       return 0
     }
@@ -515,7 +629,8 @@ export function buildSubChunkGeometry(
     z: number,
     wx: number,
     wy: number,
-    wz: number
+    wz: number,
+    topUvRotSteps = 0
   ) => {
     for (let f = 0; f < 6; f++) {
       const face = FACES[f]
@@ -526,7 +641,7 @@ export function buildSubChunkGeometry(
       const neighbor = getBlockAtLocal(nx, ny, nz)
       const neighborOccludes = neighbor.tv
         ? neighbor.tv.type === "gt_machine" ||
-          (neighbor.tv.type === "te_faces" && !neighbor.tv.cutout) ||
+          (neighbor.tv.type === "te_faces" && !neighbor.tv.cutout && !neighbor.tv.cross && !neighbor.tv.chest) ||
           (neighbor.tv.type === "eio_conduit" && Boolean(neighbor.tv.facade))
         : Boolean(neighbor.app && neighbor.app.occludes)
 
@@ -545,13 +660,15 @@ export function buildSubChunkGeometry(
         [uv.u1, uv.v1],
         [uv.u0, uv.v1],
       ]
+      const rot = f === 0 || f === 1 ? (topUvRotSteps & 3) : 0
 
       const aoVals = [3, 3, 3, 3]
       for (let c = 0; c < 4; c++) {
         const corner = face.corners[c]
+        const cuv = cornerUvs[(c + rot) & 3]
         buf.pos.push(wx + corner[0], wy + corner[1], wz + corner[2])
         buf.norm.push(face.dir[0], face.dir[1], face.dir[2])
-        buf.uv.push(cornerUvs[c][0], cornerUvs[c][1])
+        buf.uv.push(cuv[0], cuv[1])
 
         let aoMul = 1.0
         if (enableAO && !emissive && layer === "opaque") {
@@ -609,6 +726,7 @@ export function buildSubChunkGeometry(
         if (tv) {
           if (tv.type === "gt_machine") {
             const fallbackHull = atlas.getGtTierHull(tv.tier ?? 1, tv.color)
+            const topRot = topRotStepsForFacing(tv.facing)
             if (tv.sides && tv.sides.length === 6) {
               // Real 6-face stacked textures directly from GT5u BaseMetaTileEntity.getTexture(block, side)!
               // Captures exact facing, formed multiblock hatch casings, active overlays, and covers!
@@ -635,7 +753,7 @@ export function buildSubChunkGeometry(
                 }
               }
 
-              emitCulledCube(opBuf, baseFaces, "opaque", false, selfId, x, y, z, wx, wy, wz)
+              emitCulledCube(opBuf, baseFaces, "opaque", false, selfId, x, y, z, wx, wy, wz, topRot)
 
               for (let f = 0; f < 6; f++) {
                 const ovs = overlaysPerFace[f]
@@ -646,16 +764,17 @@ export function buildSubChunkGeometry(
                   ? neighbor.tv.type === "gt_machine" || (neighbor.tv.type === "eio_conduit" && Boolean(neighbor.tv.facade))
                   : Boolean(neighbor.app && neighbor.app.occludes)
                 if (neighborOccludes) continue
+                const decalRot = f === 0 || f === 1 ? topRot : 0
                 for (let oi = 0; oi < ovs.length; oi++) {
-                  emitFaceDecal(cutBuf, f, ovs[oi].uv, ovs[oi].glow, wx, wy, wz, 0.004 + oi * 0.003)
+                  emitFaceDecal(cutBuf, f, ovs[oi].uv, ovs[oi].glow, wx, wy, wz, 0.004 + oi * 0.003, decalRot)
                 }
               }
             } else {
-              emitCulledCube(opBuf, fallbackHull, "opaque", false, selfId, x, y, z, wx, wy, wz)
+              emitCulledCube(opBuf, fallbackHull, "opaque", false, selfId, x, y, z, wx, wy, wz, topRot)
               const ovUv = atlas.getGtOverlayUv(tv.overlay, Boolean(tv.active))
               if (ovUv) {
                 const fIdx = FORGE_DIR_TO_FACE[Math.max(0, Math.min(5, tv.facing ?? 3))]
-                emitFaceDecal(cutBuf, fIdx, ovUv, Boolean(tv.active), wx, wy, wz, 0.005)
+                emitFaceDecal(cutBuf, fIdx, ovUv, Boolean(tv.active), wx, wy, wz, 0.005, fIdx <= 1 ? topRot : 0)
               }
             }
             continue
@@ -664,7 +783,19 @@ export function buildSubChunkGeometry(
           if (tv.type === "gt_pipe") {
             const hex = tv.insulated ? "#252932" : tv.color || "#94a3b8"
             const uv = atlas.getTintedMetalUv(hex)
-            emitPipeByMask(opBuf, uv, wx, wy, wz, tv.connMask ?? 0, tv.thickness ?? 0.5)
+            const isHollowPipe = !tv.insulated && tv.pipeKind !== "cable"
+            const openUv = isHollowPipe ? atlas.getTintedPipeOpenUv(hex) : undefined
+            emitPipeByMask(
+              opBuf,
+              uv,
+              wx,
+              wy,
+              wz,
+              tv.connMask ?? 0,
+              tv.thickness ?? 0.5,
+              openUv,
+              isHollowPipe
+            )
             continue
           }
 
@@ -674,22 +805,40 @@ export function buildSubChunkGeometry(
             continue
           }
 
-          if (tv.type === "te_faces" && tv.sides && tv.sides.length === 6) {
-            const baseFaces: [FaceUV, FaceUV, FaceUV, FaceUV, FaceUV, FaceUV] = [
-              app.faces[0], app.faces[1], app.faces[2],
-              app.faces[3], app.faces[4], app.faces[5],
-            ]
-            for (let f = 0; f < 6; f++) {
-              const forgeDir = FORGE_DIR_TO_FACE[f]
-              const rawLayers = tv.sides[forgeDir] || []
-              if (rawLayers.length > 0) {
-                const resolved = atlas.resolveGtLayer(rawLayers[0], f)
-                if (resolved) baseFaces[f] = resolved.uv
+          if (tv.type === "te_faces" && tv.sides && tv.sides.length > 0) {
+            // CropsNH crossed-X sticks + growing crop sprite!
+            if (tv.cross) {
+              const rawLayers = tv.sides[0] || []
+              for (let li = 0; li < rawLayers.length; li++) {
+                const resolved = atlas.resolveGtLayer(rawLayers[li], 4)
+                if (resolved) {
+                  emitCrossUv(cutBuf, resolved.uv, resolved.glow, wx, wy, wz, li === 0 ? 0.16 : 0.12)
+                }
               }
+              continue
             }
-            const layer = tv.cutout ? "cutout" : "opaque"
-            emitCulledCube(tv.cutout ? cutBuf : opBuf, baseFaces, layer, false, selfId, x, y, z, wx, wy, wz)
-            continue
+
+            if (tv.sides.length === 6) {
+              const baseFaces: [FaceUV, FaceUV, FaceUV, FaceUV, FaceUV, FaceUV] = [
+                app.faces[0], app.faces[1], app.faces[2],
+                app.faces[3], app.faces[4], app.faces[5],
+              ]
+              for (let f = 0; f < 6; f++) {
+                const forgeDir = FORGE_DIR_TO_FACE[f]
+                const rawLayers = tv.sides[forgeDir] || []
+                if (rawLayers.length > 0) {
+                  const resolved = atlas.resolveGtLayer(rawLayers[0], f)
+                  if (resolved) baseFaces[f] = resolved.uv
+                }
+              }
+              if (tv.chest) {
+                emitChest3D(tv.cutout ? trBuf : opBuf, baseFaces, atlas, wx, wy, wz, tv.facing ?? 3, false)
+              } else {
+                const layer = tv.cutout ? "cutout" : "opaque"
+                emitCulledCube(tv.cutout ? cutBuf : opBuf, baseFaces, layer, false, selfId, x, y, z, wx, wy, wz)
+              }
+              continue
+            }
           }
 
           if (tv.type === "eio_conduit") {
@@ -714,6 +863,12 @@ export function buildSubChunkGeometry(
             case "cross":
               emitCrossBillboard(cutBuf, app, wx, wy, wz)
               break
+
+            case "berry_bush": {
+              const pad = app.meta < 4 ? 0.25 : app.meta < 8 ? 0.125 : 0.0
+              emitSubBoxFaces(cutBuf, app.faces, false, wx, wy, wz, pad, 0, pad, 1 - pad, 1 - pad, 1 - pad)
+              break
+            }
 
             case "slab_bottom":
               emitSubBoxFaces(buf, app.faces, app.emissive, wx, wy, wz, 0, 0, 0, 1, 0.5, 1)
@@ -815,7 +970,11 @@ export function buildSubChunkGeometry(
             }
 
             case "chest":
-              emitSubBoxFaces(buf, app.faces, app.emissive, wx, wy, wz, 0.0625, 0, 0.0625, 0.9375, 0.875, 0.9375)
+              emitChest3D(buf, app.faces, atlas, wx, wy, wz, app.meta & 7, !selfId.startsWith("IronChest:"))
+              break
+
+            case "hopper":
+              emitHopper3D(buf, app.faces, wx, wy, wz, app.meta)
               break
 
             case "low_block":

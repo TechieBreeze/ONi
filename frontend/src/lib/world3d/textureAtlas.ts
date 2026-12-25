@@ -55,6 +55,7 @@ export type BlockShape =
   | "slab_top"
   | "stair"
   | "cross"
+  | "berry_bush"
   | "torch"
   | "layer"
   | "vine"
@@ -64,6 +65,7 @@ export type BlockShape =
   | "fence"
   | "pane"
   | "chest"
+  | "hopper"
   | "low_block"
 
 export interface ResolvedBlockAppearance {
@@ -108,6 +110,8 @@ const PROCEDURAL_TILES = [
   "bedrock",    // 21 dark speckled bedrock
   "netherrack", // 22 rough crimson stone
   "concrete",   // 23 smooth concrete grain
+  "pipe_metal", // 24 metallic shaded pipe tube
+  "pipe_open",  // 25 hollow dark pipe opening with metal rim
 ] as const
 
 type ProcTileName = (typeof PROCEDURAL_TILES)[number]
@@ -162,6 +166,11 @@ export function classifyBlockShape(blockId: string): { shape: BlockShape; meta: 
   // 3. Half slabs (skip double_* full blocks!)
   if ((lower.includes("slab") || lower.includes("half")) && !lower.includes("double")) {
     return { shape: (meta & 8) !== 0 ? "slab_top" : "slab_bottom", meta }
+  }
+
+  // 4b. Natura 3D leafy berry bushes (NOT flat X!)
+  if (lower === "natura:berrybush" || lower === "natura:netherberrybush") {
+    return { shape: "berry_bush", meta }
   }
 
   // 4. Crossed-X plants, tallgrass, flowers, crops, saplings, mushrooms, gardens
@@ -260,7 +269,10 @@ export function classifyBlockShape(blockId: string): { shape: BlockShape; meta: 
     return { shape: "pane", meta }
   }
 
-  // 11. Chests (inset box)
+  // 11. Chests (inset box with facing latch) & Hoppers (3-part directional funnel)
+  if (lower === "minecraft:hopper") {
+    return { shape: "hopper", meta }
+  }
   if (lower.includes("chest") && !lower.includes("chestnut")) {
     return { shape: "chest", meta }
   }
@@ -418,6 +430,24 @@ function drawProceduralTile(ctx: CanvasRenderingContext2D, name: ProcTileName, o
       } else if (name === "concrete") {
         const v = 216 + (n - 0.5) * 16
         setPx(x, y, v, v, v)
+      } else if (name === "pipe_metal") {
+        const bevel = border ? -46 : innerBorder ? 26 : 0
+        const band = x === 7 || x === 8 || y === 7 || y === 8 ? -10 : 0
+        const v = 202 + bevel + band + (n - 0.5) * 20
+        setPx(x, y, v, v, v + 3)
+      } else if (name === "pipe_open") {
+        const isHollow = x >= 3 && x <= 12 && y >= 3 && y <= 12
+        const isInnerRim = (x === 2 || x === 13 || y === 2 || y === 13) && x >= 2 && x <= 13 && y >= 2 && y <= 13
+        if (isHollow) {
+          const v = 38 + (n - 0.5) * 14
+          setPx(x, y, v, v, v + 4)
+        } else if (isInnerRim) {
+          const v = 135 + (n - 0.5) * 16
+          setPx(x, y, v, v, v + 4)
+        } else {
+          const v = (border ? 168 : 224) + (n - 0.5) * 18
+          setPx(x, y, v, v, v + 4)
+        }
       }
     }
   }
@@ -654,13 +684,19 @@ export class TextureAtlasManager {
     return null
   }
   /**
-   * Returns a metallic tinted UV (for GT pipes/cables/frames and EnderIO conduit strands).
+   * Returns a metallic shaded UV (for GT pipes/cables/frames and EnderIO conduit strands).
    */
   public getTintedMetalUv(hex?: string): FaceUV {
     const tint = parseHexTint(hex)
-    const whiteTile = this.remoteTileCoords.get("minecraft:white_concrete")
-    if (whiteTile) return this.rectToUv(whiteTile[0], whiteTile[1], tint)
-    return this.procUv("casing", tint)
+    return this.procUv("pipe_metal", tint)
+  }
+
+  /**
+   * Returns a hollow dark-interior pipe opening UV with metallic rim (for open GT item/fluid pipe ends).
+   */
+  public getTintedPipeOpenUv(hex?: string): FaceUV {
+    const tint = parseHexTint(hex)
+    return this.procUv("pipe_open", tint)
   }
 
   /**
@@ -851,10 +887,23 @@ export class TextureAtlasManager {
 
       const top = pickFace("top", ["side"], topTint)
       const bottom = pickFace("bottom", ["top", "side"], baseTint)
-      const east = pickFace("east", ["side"], baseTint)
-      const west = pickFace("west", ["side"], baseTint)
-      const south = pickFace("south", ["front", "side"], baseTint)
-      const north = pickFace("north", ["side"], baseTint)
+      let east = pickFace("east", ["side"], baseTint)
+      let west = pickFace("west", ["side"], baseTint)
+      let south = pickFace("south", ["front", "side"], baseTint)
+      let north = pickFace("north", ["side"], baseTint)
+
+      // Rotate directional blocks' front face using Minecraft 1.7.10 metadata facing (2=N, 3=S, 4=W, 5=E)
+      if (remoteDef.front && !remoteDef.north && !remoteDef.south && !remoteDef.east && !remoteDef.west) {
+        const frontUv = pickFace("front", ["side"], baseTint)
+        const sideUv = pickFace("side", ["front"], baseTint)
+        const dir = meta & 7
+        if (frontUv && sideUv && dir >= 2 && dir <= 5) {
+          north = dir === 2 ? frontUv : sideUv
+          south = dir === 3 ? frontUv : sideUv
+          west = dir === 4 ? frontUv : sideUv
+          east = dir === 5 ? frontUv : sideUv
+        }
+      }
 
       if (top && bottom && east && west && south && north) {
         let finalShape = shape

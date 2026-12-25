@@ -501,7 +501,7 @@ const processor = {
                 send(session, toWeb("DataRedstoneInit", Global.redstone.list))
                 send(session, toWeb("DataMcServerStatusSet", Global.mcServerStatus.status))
                 send(session, toWeb("StaticBotTask", Global.staticResources.botTask))
-                send(session, toWeb("DataWorldInit", Global.world.getSnapshot()))
+                send(session, toWeb("DataWorldInit", Global.world.getMetadataSnapshot()))
 
             } else {
                 logger.warn(`Invalid token ${json.data.token} for user ${session.sessionId.substring(0, 8)}`)

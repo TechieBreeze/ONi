@@ -347,6 +347,7 @@ function buildDemoScene(): {
 
 let demoTimer: NodeJS.Timeout | null = null
 let demoTick = 0
+const VIEWER_TTL_MS = 35_000
 
 let world = {
     dimensions: new Map<number, worldModel.WorldDimensionMeta>(),
@@ -354,11 +355,72 @@ let world = {
     machines: new Map<string, worldModel.WorldMachine>(),
     players: new Map<string, worldModel.WorldPlayer>(),
     warps: new Map<string, worldModel.WorldWarp>(),
+    activeViewers: new Map<string, number>(),
     lastWarpsDigest: "",
     serverTick: 0,
     tps: 20.0,
     updatedAt: 0,
     demoActive: false,
+
+    pruneViewers(now = Date.now()) {
+        for (const [id, ts] of this.activeViewers.entries()) {
+            if (now - ts > VIEWER_TTL_MS) this.activeViewers.delete(id)
+        }
+    },
+
+    pingViewer(viewerId: string): number {
+        const now = Date.now()
+        this.pruneViewers(now)
+        if (viewerId) this.activeViewers.set(viewerId, now)
+        return this.activeViewers.size
+    },
+
+    removeViewer(viewerId: string): number {
+        if (viewerId) this.activeViewers.delete(viewerId)
+        this.pruneViewers()
+        return this.activeViewers.size
+    },
+
+    getActiveViewerCount(): number {
+        this.pruneViewers()
+        return this.activeViewers.size
+    },
+
+    getDimCounts(): {
+        dimChunkCounts: Record<string, number>
+        dimForceCounts: Record<string, number>
+        dimMachineCounts: Record<string, number>
+    } {
+        const dimChunkCounts: Record<string, number> = {}
+        const dimForceCounts: Record<string, number> = {}
+        const dimMachineCounts: Record<string, number> = {}
+        for (const sc of this.subChunks.values()) {
+            const k = String(sc.dim)
+            dimChunkCounts[k] = (dimChunkCounts[k] ?? 0) + 1
+            if (sc.forceLoaded) dimForceCounts[k] = (dimForceCounts[k] ?? 0) + 1
+        }
+        for (const m of this.machines.values()) {
+            const k = String(m.dim)
+            dimMachineCounts[k] = (dimMachineCounts[k] ?? 0) + 1
+        }
+        return { dimChunkCounts, dimForceCounts, dimMachineCounts }
+    },
+
+    getMetadataSnapshot(): worldModel.WorldSnapshot {
+        const counts = this.getDimCounts()
+        return {
+            dimensions: Array.from(this.dimensions.values()),
+            subChunks: [],
+            machines: [],
+            players: Array.from(this.players.values()),
+            warps: Array.from(this.warps.values()).sort((a, b) => a.name.localeCompare(b.name)),
+            ...counts,
+            lazy: true,
+            serverTick: this.serverTick,
+            tps: this.tps,
+            updatedAt: this.updatedAt,
+        }
+    },
 
     getSnapshot(dimFilter?: number): worldModel.WorldSnapshot {
         const subChunks = Array.from(this.subChunks.values()).filter(
@@ -379,6 +441,8 @@ let world = {
             machines,
             players,
             warps,
+            ...this.getDimCounts(),
+            lazy: false,
             serverTick: this.serverTick,
             tps: this.tps,
             updatedAt: this.updatedAt,
@@ -491,10 +555,40 @@ let world = {
             }
         }
 
+        const countsChanged = Boolean(
+            outDelta.subChunks?.length ||
+            outDelta.removedSubChunks?.length ||
+            outDelta.machines?.length ||
+            outDelta.removedMachines?.length
+        )
+        if (countsChanged) {
+            const counts = this.getDimCounts()
+            outDelta.dimChunkCounts = counts.dimChunkCounts
+            outDelta.dimForceCounts = counts.dimForceCounts
+            outDelta.dimMachineCounts = counts.dimMachineCounts
+        }
+
+        const hasActiveViewers = this.demoActive || this.getActiveViewerCount() > 0
         if (clearedDemo) {
-            wsWebBroadcast(newServerToWebMessage("DataWorldInit", this.getSnapshot()))
-        } else {
+            wsWebBroadcast(newServerToWebMessage("DataWorldInit", this.getMetadataSnapshot()))
+        } else if (hasActiveViewers) {
             wsWebBroadcast(newServerToWebMessage("DataWorldUpdate", outDelta))
+        } else {
+            // Nobody is currently on /world3d: only broadcast tiny metadata (skip heavy subchunks/machines)
+            const lightDelta: worldModel.WorldDelta = {
+                serverTick: outDelta.serverTick,
+                tps: outDelta.tps,
+                updatedAt: outDelta.updatedAt,
+                ...(outDelta.dimensions ? { dimensions: outDelta.dimensions } : {}),
+                ...(outDelta.players !== undefined ? { players: outDelta.players } : {}),
+                ...(outDelta.warps !== undefined ? { warps: outDelta.warps } : {}),
+                ...(outDelta.dimChunkCounts ? {
+                    dimChunkCounts: outDelta.dimChunkCounts,
+                    dimForceCounts: outDelta.dimForceCounts,
+                    dimMachineCounts: outDelta.dimMachineCounts,
+                } : {}),
+            }
+            wsWebBroadcast(newServerToWebMessage("DataWorldUpdate", lightDelta))
         }
 
         return {

@@ -497,10 +497,20 @@ function buildVanillaBlockRules() {
   simple("web", "web", { cutout: true })
   simple("waterlily", "waterlily", { cutout: true, tint: "#4f8f3b" })
   simple("double_plant", "double_plant_grass_top", { cutout: true, tint: "#6ab04c" })
-  simple("wheat", "wheat_stage_7", { cutout: true })
-  simple("carrots", "carrots_stage_3", { cutout: true })
-  simple("potatoes", "potatoes_stage_3", { cutout: true })
-  simple("nether_wart", "nether_wart_stage_2", { cutout: true })
+  for (let i = 0; i <= 7; i++) {
+    m[`minecraft:wheat:${i}`] = { all: `minecraft:wheat_stage_${i}`, cutout: true }
+    const cpStage = i >= 7 ? 3 : i >= 4 ? 2 : i >= 2 ? 1 : 0
+    m[`minecraft:carrots:${i}`] = { all: `minecraft:carrots_stage_${cpStage}`, cutout: true }
+    m[`minecraft:potatoes:${i}`] = { all: `minecraft:potatoes_stage_${cpStage}`, cutout: true }
+  }
+  m["minecraft:wheat"] = { all: "minecraft:wheat_stage_7", cutout: true }
+  m["minecraft:carrots"] = { all: "minecraft:carrots_stage_3", cutout: true }
+  m["minecraft:potatoes"] = { all: "minecraft:potatoes_stage_3", cutout: true }
+  for (let i = 0; i <= 3; i++) {
+    const nwStage = i >= 3 ? 2 : i >= 1 ? 1 : 0
+    m[`minecraft:nether_wart:${i}`] = { all: `minecraft:nether_wart_stage_${nwStage}`, cutout: true }
+  }
+  m["minecraft:nether_wart"] = { all: "minecraft:nether_wart_stage_2", cutout: true }
 
   // Slabs (exact per-meta for bottom 0..7 and top 8..15)
   for (let i = 0; i < 8; i++) {
@@ -553,7 +563,7 @@ function buildVanillaBlockRules() {
   simple("ender_chest", "obsidian")
   simple("piston", "piston_side")
   simple("sticky_piston", "piston_top_sticky")
-  simple("hopper", "hopper_outside")
+  m["minecraft:hopper"] = { top: "minecraft:hopper_top", bottom: "minecraft:hopper_outside", side: "minecraft:hopper_outside" }
   simple("anvil", "anvil_base")
   simple("enchanting_table", "enchanting_table_top")
   simple("beacon", "beacon", { emissive: true })
@@ -722,18 +732,42 @@ function buildModdedBlockRules(texIndex, existingRules, extraBlockIds) {
   const efBarrelBot = pick(efDoms, [/^barrel_bottom$/i]) || efBarrelTop
   if (efBarrelSide) blocks["etfuturum:barrel"] = { top: efBarrelTop || efBarrelSide, bottom: efBarrelBot || efBarrelSide, side: efBarrelSide }
 
-  // --- GregTech 5u ---
+  // --- GregTech 5u (EXACT BlockCasings1..12 verified from GT5u bytecode) ---
   const gtDoms = ["gregtech"]
-  const gtBronze = pick(gtDoms, [/^iconsets\/machine_casing_bronze$/i, /^iconsets\/machine_bronze_side$/i, /^iconsets\/machine_casing_firebox_bronze$/i])
+  const gtBronze = pick(gtDoms, [/^iconsets\/machine_bronze_side$/i])
+  const gtBronzePlatedBricks = pick(gtDoms, [/^iconsets\/machine_bronzeplatedbricks$/i]) || gtBronze
+  const gtHeatProof = pick(gtDoms, [/^iconsets\/machine_heatproofcasing$/i])
   const gtSteel = pick(gtDoms, [/^iconsets\/machine_casing_solid_steel$/i, /^iconsets\/machine_steel_side$/i])
   const gtFrost = pick(gtDoms, [/^iconsets\/machine_casing_frost_proof$/i])
   const gtStainless = pick(gtDoms, [/^iconsets\/machine_casing_clean_stainlesssteel$/i])
-  const gtTitanium = pick(gtDoms, [/^iconsets\/machine_casing_stable_titanium$/i, /^iconsets\/machine_casing_firebox_titanium$/i])
-  const gtTungsten = pick(gtDoms, [/^iconsets\/machine_casing_robust_tungstensteel$/i, /^iconsets\/machine_casing_firebox_tungstensteel$/i])
+  const gtTitanium = pick(gtDoms, [/^iconsets\/machine_casing_stable_titanium$/i])
+  const gtTungsten = pick(gtDoms, [/^iconsets\/machine_casing_robust_tungstensteel$/i])
   const gtPtfe = pick(gtDoms, [/^iconsets\/machine_casing_chemically_inert$/i])
-  const gtCoilKanthal = pick(gtDoms, [/^iconsets\/machine_coil_kanthal$/i])
-  const gtCoilCupro = pick(gtDoms, [/^iconsets\/machine_coil_cupronickel$/i])
-  const gtCoilNichrome = pick(gtDoms, [/^iconsets\/machine_coil_nichrome$/i])
+  const gtPtfePipe = pick(gtDoms, [/^iconsets\/machine_casing_pipe_polytetrafluoroethylene$/i]) || gtPtfe
+  const gtPbiPipe = pick(gtDoms, [/^iconsets\/machine_casing_pipe_polybenzimidazole$/i]) || gtPtfe
+  const gtVent = pick(gtDoms, [/^iconsets\/machine_casing_vent$/i])
+  const gtVentT2 = pick(gtDoms, [/^iconsets\/machine_casing_vent_t2$/i]) || gtVent
+  const gtDenseBricks = pick(gtDoms, [/^iconsets\/machine_casing_densebricks$/i])
+  const gtPrimWoodSide = pick(gtDoms, [/^iconsets\/primitive_wooden_casing_side$/i])
+  const gtPrimWoodTop = pick(gtDoms, [/^iconsets\/primitive_wooden_casing_top$/i]) || gtPrimWoodSide
+  const gtRadProof = pick(gtDoms, [/^iconsets\/machine_casing_radiationproof$/i])
+  const gtFusionGlass = pick(gtDoms, [/^iconsets\/machine_casing_fusion_glass$/i])
+  const gtFireboxBronze = pick(gtDoms, [/^iconsets\/machine_casing_firebox_bronze$/i])
+  const gtFireboxBronzeTop = pick(gtDoms, [/^iconsets\/machine_casing_firebox_bronze_top$/i]) || gtBronzePlatedBricks
+  const gtFireboxSteel = pick(gtDoms, [/^iconsets\/machine_casing_firebox_steel$/i])
+  const gtFireboxSteelTop = pick(gtDoms, [/^iconsets\/machine_casing_firebox_steel_top$/i]) || gtSteel
+  const gtFireboxTitanium = pick(gtDoms, [/^iconsets\/machine_casing_firebox_titanium$/i])
+  const gtFireboxTitaniumTop = pick(gtDoms, [/^iconsets\/machine_casing_firebox_titanium_top$/i]) || gtTitanium
+  const gtFireboxTungsten = pick(gtDoms, [/^iconsets\/machine_casing_firebox_tungstensteel$/i])
+  const gtFireboxTungstenTop = pick(gtDoms, [/^iconsets\/machine_casing_firebox_tungstensteel_top$/i]) || gtTungsten
+  const gtGearBronze = pick(gtDoms, [/^iconsets\/machine_casing_gearbox_bronze$/i])
+  const gtGearSteel = pick(gtDoms, [/^iconsets\/machine_casing_gearbox_steel$/i])
+  const gtGearTitanium = pick(gtDoms, [/^iconsets\/machine_casing_gearbox_titanium$/i])
+  const gtGearTungsten = pick(gtDoms, [/^iconsets\/machine_casing_gearbox_tungstensteel$/i])
+  const gtPipeBronze = pick(gtDoms, [/^iconsets\/machine_casing_pipe_bronze$/i])
+  const gtPipeSteel = pick(gtDoms, [/^iconsets\/machine_casing_pipe_steel$/i])
+  const gtPipeTitanium = pick(gtDoms, [/^iconsets\/machine_casing_pipe_titanium$/i])
+  const gtPipeTungsten = pick(gtDoms, [/^iconsets\/machine_casing_pipe_tungstensteel$/i])
   const gtMachineTop = pick(gtDoms, [/^iconsets\/machine_lv_top$/i, /^iconsets\/machine_mv_top$/i, /^iconsets\/machine_8v_top$/i])
   const gtMachineSide = pick(gtDoms, [/^iconsets\/machine_lv_side$/i, /^iconsets\/machine_mv_side$/i, /^iconsets\/machine_8v_side$/i])
   const gtMachineBottom = pick(gtDoms, [/^iconsets\/machine_lv_bottom$/i, /^iconsets\/machine_mv_bottom$/i]) || gtMachineSide
@@ -741,9 +775,6 @@ function buildModdedBlockRules(texIndex, existingRules, extraBlockIds) {
   const gtReinfConcrete = pick(gtDoms, [/^iconsets\/block_reinforced_concrete$/i])
   const gtPlascrete = pick(gtDoms, [/^iconsets\/block_plascrete$/i, /^iconsets\/machine_casing_clean_stainlesssteel$/i])
   const gtCokeOven = pick(gtDoms, [/^iconsets\/coke_oven_casing$/i])
-  const gtGearBronze = pick(gtDoms, [/^iconsets\/machine_casing_gearbox_bronze$/i])
-  const gtPipeBronze = pick(gtDoms, [/^iconsets\/machine_casing_pipe_bronze$/i])
-  const gtHeatProof = pick(gtDoms, [/^iconsets\/machine_casing_heatproof$/i, /^iconsets\/machine_casing_invar$/i]) || gtSteel
   const gtGraniteBlack = pick(gtDoms, [/^iconsets\/granite_black_stone$/i])
   const gtGraniteRed = pick(gtDoms, [/^iconsets\/granite_red_stone$/i])
   const gtMarble = pick(gtDoms, [/^iconsets\/marble_stone$/i])
@@ -759,38 +790,90 @@ function buildModdedBlockRules(texIndex, existingRules, extraBlockIds) {
       }
     }
   }
-  if (gtSteel || gtBronze) {
-    blocks["gregtech:gt.blockcasings"] = { all: gtSteel || gtBronze }
-    if (gtBronze) blocks["gregtech:gt.blockcasings:10"] = { all: gtBronze }
+
+  // BlockCasings1 (gt.blockcasings:0..15): 0..9 = ULV..UV tier hulls, 10 = Bronze Plated Bricks, 11 = Heat Proof Invar
+  const tierHullNames = ["ulv", "lv", "mv", "hv", "ev", "iv", "luv", "zpm", "uv"]
+  for (let i = 0; i < tierHullNames.length; i++) {
+    const tn = tierHullNames[i]
+    const side = pick(gtDoms, [new RegExp(`^iconsets/machine_${tn}_side$`, "i")])
+    const top = pick(gtDoms, [new RegExp(`^iconsets/machine_${tn}_top$`, "i")]) || side
+    const bot = pick(gtDoms, [new RegExp(`^iconsets/machine_${tn}_bottom$`, "i")]) || side
+    if (side) blocks[`gregtech:gt.blockcasings:${i}`] = { top, bottom: bot, side }
+  }
+  if (gtSteel || gtBronzePlatedBricks) {
+    blocks["gregtech:gt.blockcasings"] = { all: gtSteel || gtBronzePlatedBricks }
+    if (gtBronzePlatedBricks) blocks["gregtech:gt.blockcasings:10"] = { all: gtBronzePlatedBricks }
     if (gtHeatProof) blocks["gregtech:gt.blockcasings:11"] = { all: gtHeatProof }
   }
+
+  // BlockCasings2 (gt.blockcasings2:0..15)
   if (gtSteel) {
     blocks["gregtech:gt.blockcasings2"] = { all: gtSteel }
     blocks["gregtech:gt.blockcasings2:0"] = { all: gtSteel }
     if (gtFrost) blocks["gregtech:gt.blockcasings2:1"] = { all: gtFrost }
     if (gtGearBronze) blocks["gregtech:gt.blockcasings2:2"] = { all: gtGearBronze }
+    if (gtGearSteel) blocks["gregtech:gt.blockcasings2:3"] = { all: gtGearSteel }
+    if (gtGearTitanium) blocks["gregtech:gt.blockcasings2:4"] = { all: gtGearTitanium }
+    if (gtGearTungsten) blocks["gregtech:gt.blockcasings2:5"] = { all: gtGearTungsten }
     if (gtPipeBronze) blocks["gregtech:gt.blockcasings2:12"] = { all: gtPipeBronze }
-    if (gtGrate) blocks["gregtech:gt.blockcasings2:14"] = { all: gtGrate }
-    blocks["gregtech:gt.blockcasings3"] = { all: gtSteel }
-    blocks["gregtech:gt.blockcasings9"] = { all: gtSteel }
+    if (gtPipeSteel) blocks["gregtech:gt.blockcasings2:13"] = { all: gtPipeSteel }
+    if (gtPipeTitanium) blocks["gregtech:gt.blockcasings2:14"] = { all: gtPipeTitanium }
+    if (gtPipeTungsten) blocks["gregtech:gt.blockcasings2:15"] = { all: gtPipeTungsten }
     blocks["gregtech:gt.blockframes"] = { all: gtSteel }
   }
-  if (gtStainless) {
-    blocks["gregtech:gt.blockcasings4"] = { all: gtStainless }
-    if (gtTungsten) blocks["gregtech:gt.blockcasings4:0"] = { all: gtTungsten }
-    blocks["gregtech:gt.blockcasings4:1"] = { all: gtStainless }
-    if (gtTitanium) blocks["gregtech:gt.blockcasings4:2"] = { all: gtTitanium }
-    blocks["gregtech:gt.blockcasings4:15"] = { all: gtStainless }
+
+  // BlockCasings3 (gt.blockcasings3:0..15): 10=Grate, 11=Cleanroom Filter Vent, 12=RadProof, 13..15=Fireboxes
+  if (gtSteel) blocks["gregtech:gt.blockcasings3"] = { all: gtSteel }
+  if (gtGrate) blocks["gregtech:gt.blockcasings3:10"] = { all: gtGrate }
+  if (gtVent) blocks["gregtech:gt.blockcasings3:11"] = { all: gtVent }
+  if (gtRadProof) blocks["gregtech:gt.blockcasings3:12"] = { all: gtRadProof }
+  if (gtFireboxBronze) blocks["gregtech:gt.blockcasings3:13"] = { top: gtFireboxBronzeTop, bottom: gtFireboxBronzeTop, side: gtFireboxBronze }
+  if (gtFireboxSteel) blocks["gregtech:gt.blockcasings3:14"] = { top: gtFireboxSteelTop, bottom: gtFireboxSteelTop, side: gtFireboxSteel }
+  if (gtFireboxTungsten) blocks["gregtech:gt.blockcasings3:15"] = { top: gtFireboxTungstenTop, bottom: gtFireboxTungstenTop, side: gtFireboxTungsten }
+
+  // BlockCasings4 (gt.blockcasings4:0..15): 0=Tungsten, 1=Stainless, 2=Titanium, 3=Ti Firebox, 4..5=Fusion Glass, 15=BBF Dense Firebricks!
+  if (gtStainless) blocks["gregtech:gt.blockcasings4"] = { all: gtStainless }
+  if (gtTungsten) blocks["gregtech:gt.blockcasings4:0"] = { all: gtTungsten }
+  if (gtStainless) blocks["gregtech:gt.blockcasings4:1"] = { all: gtStainless }
+  if (gtTitanium) blocks["gregtech:gt.blockcasings4:2"] = { all: gtTitanium }
+  if (gtFireboxTitanium) blocks["gregtech:gt.blockcasings4:3"] = { top: gtFireboxTitaniumTop, bottom: gtFireboxTitaniumTop, side: gtFireboxTitanium }
+  if (gtFusionGlass) {
+    blocks["gregtech:gt.blockcasings4:4"] = { all: gtFusionGlass, transparent: true }
+    blocks["gregtech:gt.blockcasings4:5"] = { all: gtFusionGlass, transparent: true }
   }
-  if (gtCoilCupro || gtCoilKanthal) {
-    blocks["gregtech:gt.blockcasings5"] = { all: gtCoilKanthal || gtCoilCupro, emissive: true }
-    if (gtCoilCupro) blocks["gregtech:gt.blockcasings5:0"] = { all: gtCoilCupro, emissive: true }
-    if (gtCoilKanthal) blocks["gregtech:gt.blockcasings5:1"] = { all: gtCoilKanthal, emissive: true }
-    if (gtCoilNichrome) blocks["gregtech:gt.blockcasings5:2"] = { all: gtCoilNichrome, emissive: true }
-    blocks["gregtech:gt.blockcasings5:3"] = { all: gtCoilNichrome || gtCoilKanthal, emissive: true }
+  if (gtDenseBricks) blocks["gregtech:gt.blockcasings4:15"] = { all: gtDenseBricks }
+
+  // BlockCasings5 (gt.blockcasings5:0..11): Exact EBF Heating Coils
+  const coilNames = [
+    "cupronickel", "kanthal", "nichrome", "tungstensteel",
+    "hssg", "naquadah", "naquadahalloy", "electrumflux",
+    "awakeneddraconium", "hsss", "trinium", "infinity",
+  ]
+  for (let i = 0; i < coilNames.length; i++) {
+    const tex = pick(gtDoms, [new RegExp(`^iconsets/machine_coil_${coilNames[i]}$`, "i")])
+    if (tex) blocks[`gregtech:gt.blockcasings5:${i}`] = { all: tex, emissive: true }
   }
-  if (gtPtfe) blocks["gregtech:gt.blockcasings8"] = { all: gtPtfe }
-  if (gtCokeOven) blocks["gregtech:gt.blockcasings12"] = { all: gtCokeOven }
+  if (blocks["gregtech:gt.blockcasings5:1"]) blocks["gregtech:gt.blockcasings5"] = blocks["gregtech:gt.blockcasings5:1"]
+
+  // BlockCasings8 (PTFE & PTFE Pipe)
+  if (gtPtfe) {
+    blocks["gregtech:gt.blockcasings8"] = { all: gtPtfe }
+    blocks["gregtech:gt.blockcasings8:0"] = { all: gtPtfe }
+  }
+  if (gtPtfePipe) blocks["gregtech:gt.blockcasings8:1"] = { all: gtPtfePipe }
+
+  // BlockCasings9 (0=PBI Pipe, 1=Vent T2, 2=Primitive Wooden Casing)
+  if (gtSteel) blocks["gregtech:gt.blockcasings9"] = { all: gtSteel }
+  if (gtPbiPipe) blocks["gregtech:gt.blockcasings9:0"] = { all: gtPbiPipe }
+  if (gtVentT2) blocks["gregtech:gt.blockcasings9:1"] = { all: gtVentT2 }
+  if (gtPrimWoodSide) blocks["gregtech:gt.blockcasings9:2"] = { top: gtPrimWoodTop, bottom: gtPrimWoodTop, side: gtPrimWoodSide }
+
+  // BlockCasings12 (0=Coke Oven Casing)
+  if (gtCokeOven) {
+    blocks["gregtech:gt.blockcasings12"] = { all: gtCokeOven }
+    blocks["gregtech:gt.blockcasings12:0"] = { all: gtCokeOven }
+  }
+
   if (gtBronze) blocks["gregtech:gt.blockreinforced:0"] = { all: gtBronze }
   if (gtTungsten) blocks["gregtech:gt.blockreinforced:1"] = { all: gtTungsten }
   if (gtPlascrete) blocks["gregtech:gt.blockreinforced:2"] = { all: gtPlascrete }
@@ -869,7 +952,7 @@ function buildModdedBlockRules(texIndex, existingRules, extraBlockIds) {
   const tcCandle = pick(["thaumcraft"], [/^candle$/i])
   if (tcCandle) blocks["Thaumcraft:blockCandle"] = { all: tcCandle, emissive: true }
 
-  // --- Natura Clouds (exact meta: 0=white, 1=gray, 2=dark, 3=sulfur) ---
+  // --- Natura Clouds & Berry Bushes ---
   const natWhite = pick(["natura"], [/^cloud_white$/i])
   const natGray = pick(["natura"], [/^cloud_gray$/i])
   const natDark = pick(["natura"], [/^cloud_dark$/i])
@@ -879,6 +962,20 @@ function buildModdedBlockRules(texIndex, existingRules, extraBlockIds) {
   if (natDark) blocks["Natura:Cloud:2"] = { all: natDark, transparent: true }
   if (natSulfur) blocks["Natura:Cloud:3"] = { all: natSulfur, transparent: true }
   if (natWhite) blocks["Natura:Cloud"] = { all: natWhite, transparent: true }
+
+  const owBerries = ["raspberry", "blueberry", "blackberry", "maloberry"]
+  const netherBerries = ["blightberry", "duskberry", "skyberry", "stingberry"]
+  for (let meta = 0; meta < 16; meta++) {
+    const ripe = meta >= 12
+    const owName = owBerries[meta & 3]
+    const owTex = pick(["natura"], [new RegExp(`^${owName}${ripe ? "_ripe" : ""}_fancy$`, "i"), new RegExp(`^${owName}_fancy$`, "i")])
+    if (owTex) blocks[`Natura:BerryBush:${meta}`] = { all: owTex, cutout: true }
+    const nbName = netherBerries[meta & 3]
+    const nbTex = pick(["natura"], [new RegExp(`^${nbName}${ripe ? "_ripe" : ""}_fancy$`, "i"), new RegExp(`^${nbName}_fancy$`, "i")])
+    if (nbTex) blocks[`Natura:NetherBerryBush:${meta}`] = { all: nbTex, cutout: true }
+  }
+  if (blocks["Natura:BerryBush:12"]) blocks["Natura:BerryBush"] = blocks["Natura:BerryBush:12"]
+  if (blocks["Natura:NetherBerryBush:12"]) blocks["Natura:NetherBerryBush"] = blocks["Natura:NetherBerryBush:12"]
 
   // --- ExtraUtilities Lapis Caelestis / Greenscreen (0..15 dye colors) ---
   const euGreen = pick(["extrautils"], [/^greenscreen$/i])
@@ -1033,13 +1130,66 @@ function buildModdedBlockRules(texIndex, existingRules, extraBlockIds) {
   const ic2Pipe = pick(["ic2"], [/^machine\/blockminingpipe$/i])
   if (ic2Pipe) blocks["IC2:blockMiningPipe"] = { all: ic2Pipe }
 
-  if (texIndex.has("minecraft:iron_block")) blocks["IronChest:BlockIronChest"] = { all: "minecraft:iron_block" }
-  if (texIndex.has("minecraft:planks_oak")) blocks["cropsnh:cropSticks"] = { all: "minecraft:planks_oak", cutout: true }
+  // --- IronChest (exact real textures per chest tier 0..9!) ---
+  const ironChestMetaTiers = [
+    "iron", "gold", "diamond", "copper", "silver",
+    "crystal", "obsidian", "dirtchest9000", "netherite", "darksteel",
+  ]
+  for (let i = 0; i < ironChestMetaTiers.length; i++) {
+    const t = ironChestMetaTiers[i]
+    const front = pick(["ironchest"], [new RegExp(`^${t}_front$`, "i")])
+    const side = pick(["ironchest"], [new RegExp(`^${t}_side$`, "i")]) || front
+    const top = pick(["ironchest"], [new RegExp(`^${t}_top$`, "i")]) || side
+    if (front) {
+      blocks[`IronChest:BlockIronChest:${i}`] = {
+        top,
+        bottom: top,
+        side,
+        front,
+        ...(t === "crystal" ? { transparent: true } : {}),
+      }
+    }
+  }
+  if (blocks["IronChest:BlockIronChest:0"]) {
+    blocks["IronChest:BlockIronChest"] = blocks["IronChest:BlockIronChest:0"]
+  } else if (texIndex.has("minecraft:iron_block")) {
+    blocks["IronChest:BlockIronChest"] = { all: "minecraft:iron_block" }
+  }
 
-  // HarvestCraft gardens
+  // --- CropsNH Crop Sticks ---
+  const cnhSticks = pick(["cropsnh"], [/^cropsticks$/i])
+  if (cnhSticks) {
+    blocks["cropsnh:cropSticks"] = { all: cnhSticks, cutout: true }
+  } else if (texIndex.has("minecraft:planks_oak")) {
+    blocks["cropsnh:cropSticks"] = { all: "minecraft:planks_oak", cutout: true }
+  }
+
+  // --- LogisticsPipes Solid Blocks ---
+  const lpSolidBase = pick(["logisticspipes"], [/^lpsolidblock\/basetexture$/i, /^lpsolidblock\/1$/i])
+  if (lpSolidBase) blocks["LogisticsPipes:logisticsSolidBlock"] = { all: lpSolidBase }
+
+  // --- HarvestCraft gardens & ALL pam*Crop stages (0..7 -> crop_0..3) ---
   for (const g of ["grassgarden", "leafygarden", "tropicalgarden", "mushroomgarden", "textilegarden", "berrygarden"]) {
     const tk = `harvestcraft:${g}0`
     if (texIndex.has(tk)) blocks[`harvestcraft:${g}`] = { all: tk, cutout: true }
+  }
+  const hcCropNames = new Set()
+  for (const k of texIndex.keys()) {
+    const m = k.match(/^harvestcraft:([a-z0-9_]+)crop_[0-3]$/)
+    if (m) hcCropNames.add(m[1])
+  }
+  for (const crop of hcCropNames) {
+    for (let meta = 0; meta <= 7; meta++) {
+      const stage = meta >= 7 ? 3 : meta >= 4 ? 2 : meta >= 2 ? 1 : 0
+      const tk = texIndex.has(`harvestcraft:${crop}crop_${stage}`)
+        ? `harvestcraft:${crop}crop_${stage}`
+        : `harvestcraft:${crop}crop_3`
+      if (texIndex.has(tk)) {
+        blocks[`harvestcraft:pam${crop}Crop:${meta}`] = { all: tk, cutout: true }
+      }
+    }
+    const maxTk = `harvestcraft:${crop}crop_3`
+    if (texIndex.has(maxTk)) blocks[`harvestcraft:pam${crop}Crop`] = { all: maxTk, cutout: true }
   }
 
   // --- STRICT EXACT-NAME-ONLY auto-match for any extra snapshot blocks (NEVER overwrites vanilla/mod rules, NEVER substring!) ---
@@ -1175,7 +1325,7 @@ function parseArgs(argv) {
     out: path.resolve(process.cwd(), "backend/data/world"),
     snapshot: "",
     token: "",
-    maxTiles: 5000,
+    maxTiles: 6500,
     includeResourcePacks: false,
   }
   for (let i = 2; i < argv.length; i++) {
@@ -1338,13 +1488,15 @@ async function main() {
     validBlocks[blockId] = cleaned
   }
 
-  // Always pack ALL GT5u / GTNH addon iconset + basicmachines overlays + Forestry wood/leaves!
+  // Always pack ALL GT5u / GTNH addon iconset + basicmachines overlays + Forestry wood/leaves + CropsNH crops + IronChest!
   for (const k of texIndex.keys()) {
     const mustKeep =
       (k.includes(":iconsets/") && !k.includes("_glow")) ||
       (k.startsWith("gregtech:basicmachines/") && !k.includes("_glow")) ||
       k.startsWith("forestry:wood/") ||
-      k.startsWith("forestry:leaves/")
+      k.startsWith("forestry:leaves/") ||
+      k.startsWith("cropsnh:") ||
+      k.startsWith("ironchest:")
     if (mustKeep && usedTileKeys.size < args.maxTiles) {
       usedTileKeys.add(k)
     }
@@ -1381,6 +1533,7 @@ async function main() {
   const PRIORITY_DOMAINS = [
     "minecraft", "galacticraftmoon", "galacticraftcore", "galacticraftmars", "galacticraftplanets",
     "gregtech", "etfuturum", "appliedenergistics2", "ae2fc", "chisel",
+    "cropsnh", "ironchest", "logisticspipes",
     "buildcraftenergy", "thaumcraft", "natura", "extrautils", "tinker",
     "storagedrawers", "forestry", "railcraft", "biomesoplenty", "enderio", "ic2", "harvestcraft",
   ]

@@ -32,6 +32,11 @@ interface WorldState {
   machines: Record<string, worldModel.WorldMachine>
   players: Record<string, worldModel.WorldPlayer>
   warps: worldModel.WorldWarp[]
+  dimChunkCounts: Record<string, number>
+  dimForceCounts: Record<string, number>
+  dimMachineCounts: Record<string, number>
+  loadedDims: Record<number, boolean>
+  loadingDim: number | null
   serverTick: number
   tps: number
   updatedAt: number
@@ -46,6 +51,17 @@ interface WorldState {
   showMachineOverlays: boolean
 
   setSnapshot: (snapshot: worldModel.WorldSnapshot) => void
+  mergeDimData: (
+    dim: number,
+    subChunks: worldModel.WorldSubChunk[],
+    machines: worldModel.WorldMachine[],
+    counts?: {
+      dimChunkCounts?: Record<string, number>
+      dimForceCounts?: Record<string, number>
+      dimMachineCounts?: Record<string, number>
+    }
+  ) => void
+  setLoadingDim: (dim: number | null) => void
   applyDelta: (delta: worldModel.WorldDelta) => void
   setSelectedDim: (dim: number) => void
   setSelectedMachineId: (id: string | null) => void
@@ -56,12 +72,52 @@ interface WorldState {
   setShowMachineOverlays: (show: boolean) => void
 }
 
+function pickBestDim(
+  dims: worldModel.WorldDimensionMeta[],
+  chunkCounts: Record<string, number>,
+  forceCounts: Record<string, number>,
+  machineCounts: Record<string, number>,
+  players: Record<string, worldModel.WorldPlayer>,
+  currentDim: number
+): number {
+  const curKey = String(currentDim)
+  const curHasData = (chunkCounts[curKey] ?? 0) > 0 || Object.values(players).some((p) => p.dim === currentDim)
+  if (curHasData && dims.some((d) => d.dim === currentDim)) return currentDim
+  if (dims.length === 0) return currentDim
+
+  const playerCounts: Record<number, number> = {}
+  for (const p of Object.values(players)) {
+    playerCounts[p.dim] = (playerCounts[p.dim] ?? 0) + 1
+  }
+
+  let bestDim = dims[0].dim
+  let bestScore = -1
+  for (const d of dims) {
+    const k = String(d.dim)
+    const score =
+      (forceCounts[k] ?? 0) * 30 +
+      (machineCounts[k] ?? 0) * 20 +
+      (playerCounts[d.dim] ?? 0) * 500 +
+      (chunkCounts[k] ?? 0) * 5
+    if (score > bestScore) {
+      bestScore = score
+      bestDim = d.dim
+    }
+  }
+  return bestDim
+}
+
 export const useWorldStore = create<WorldState>((set) => ({
   dimensions: [],
   subChunks: {},
   machines: {},
   players: {},
   warps: [],
+  dimChunkCounts: {},
+  dimForceCounts: {},
+  dimMachineCounts: {},
+  loadedDims: {},
+  loadingDim: null,
   serverTick: 0,
   tps: 20,
   updatedAt: 0,
@@ -77,13 +133,30 @@ export const useWorldStore = create<WorldState>((set) => ({
 
   setSnapshot: (snapshot) =>
     set((state) => {
+      const isLazy = Boolean(snapshot.lazy)
       const subChunks: Record<string, worldModel.WorldSubChunk> = {}
-      for (const sc of snapshot.subChunks || []) {
-        subChunks[makeSubChunkKey(sc.dim, sc.cx, sc.cy, sc.cz)] = sc
+      const loadedDims: Record<number, boolean> = {}
+      const computedChunks: Record<string, number> = {}
+      const computedForce: Record<string, number> = {}
+      const computedMachines: Record<string, number> = {}
+
+      if (!isLazy) {
+        for (const sc of snapshot.subChunks || []) {
+          subChunks[makeSubChunkKey(sc.dim, sc.cx, sc.cy, sc.cz)] = sc
+          loadedDims[sc.dim] = true
+          const k = String(sc.dim)
+          computedChunks[k] = (computedChunks[k] ?? 0) + 1
+          if (sc.forceLoaded) computedForce[k] = (computedForce[k] ?? 0) + 1
+        }
       }
       const machines: Record<string, worldModel.WorldMachine> = {}
-      for (const m of snapshot.machines || []) {
-        machines[m.id] = m
+      if (!isLazy) {
+        for (const m of snapshot.machines || []) {
+          machines[m.id] = m
+          loadedDims[m.dim] = true
+          const k = String(m.dim)
+          computedMachines[k] = (computedMachines[k] ?? 0) + 1
+        }
       }
       const players: Record<string, worldModel.WorldPlayer> = {}
       for (const p of snapshot.players || []) {
@@ -91,51 +164,107 @@ export const useWorldStore = create<WorldState>((set) => ({
       }
       const warps = Array.isArray(snapshot.warps) ? snapshot.warps : []
       const dims = snapshot.dimensions || []
-      const hasCurrentDim = dims.some((d) => d.dim === state.selectedDim)
+      const dimChunkCounts = snapshot.dimChunkCounts ?? computedChunks
+      const dimForceCounts = snapshot.dimForceCounts ?? computedForce
+      const dimMachineCounts = snapshot.dimMachineCounts ?? computedMachines
+      const nextDim = pickBestDim(dims, dimChunkCounts, dimForceCounts, dimMachineCounts, players, state.selectedDim)
       return {
         dimensions: dims,
         subChunks,
         machines,
         players,
         warps,
+        dimChunkCounts,
+        dimForceCounts,
+        dimMachineCounts,
+        loadedDims,
+        loadingDim: null,
         serverTick: snapshot.serverTick ?? 0,
         tps: snapshot.tps ?? 20,
         updatedAt: snapshot.updatedAt ?? Date.now(),
-        selectedDim: hasCurrentDim ? state.selectedDim : dims[0]?.dim ?? 0,
+        selectedDim: nextDim,
         revision: state.revision + 1,
       }
     }),
+
+  mergeDimData: (dim, dimSubChunks, dimMachines, counts) =>
+    set((state) => {
+      const subChunks: Record<string, worldModel.WorldSubChunk> = {}
+      for (const [k, sc] of Object.entries(state.subChunks)) {
+        if (sc.dim !== dim) subChunks[k] = sc
+      }
+      for (const sc of dimSubChunks) {
+        subChunks[makeSubChunkKey(sc.dim, sc.cx, sc.cy, sc.cz)] = sc
+      }
+
+      const machines: Record<string, worldModel.WorldMachine> = {}
+      for (const [k, m] of Object.entries(state.machines)) {
+        if (m.dim !== dim) machines[k] = m
+      }
+      for (const m of dimMachines) {
+        machines[m.id] = m
+      }
+
+      return {
+        subChunks,
+        machines,
+        dimChunkCounts: counts?.dimChunkCounts ?? state.dimChunkCounts,
+        dimForceCounts: counts?.dimForceCounts ?? state.dimForceCounts,
+        dimMachineCounts: counts?.dimMachineCounts ?? state.dimMachineCounts,
+        loadedDims: { ...state.loadedDims, [dim]: true },
+        loadingDim: state.loadingDim === dim ? null : state.loadingDim,
+        revision: state.revision + 1,
+      }
+    }),
+
+  setLoadingDim: (dim) => set({ loadingDim: dim }),
 
   applyDelta: (delta) =>
     set((state) => {
       let subChunks = state.subChunks
       if (delta.subChunks?.length || delta.removedSubChunks?.length) {
-        subChunks = { ...state.subChunks }
+        let changed = false
+        const next = { ...state.subChunks }
         if (delta.subChunks) {
           for (const sc of delta.subChunks) {
-            subChunks[makeSubChunkKey(sc.dim, sc.cx, sc.cy, sc.cz)] = sc
+            if (sc.dim === state.selectedDim || state.loadedDims[sc.dim]) {
+              next[makeSubChunkKey(sc.dim, sc.cx, sc.cy, sc.cz)] = sc
+              changed = true
+            }
           }
         }
         if (delta.removedSubChunks) {
           for (const key of delta.removedSubChunks) {
-            delete subChunks[key]
+            if (key in next) {
+              delete next[key]
+              changed = true
+            }
           }
         }
+        if (changed) subChunks = next
       }
 
       let machines = state.machines
       if (delta.machines?.length || delta.removedMachines?.length) {
-        machines = { ...state.machines }
+        let changed = false
+        const next = { ...state.machines }
         if (delta.machines) {
           for (const m of delta.machines) {
-            machines[m.id] = m
+            if (m.dim === state.selectedDim || state.loadedDims[m.dim]) {
+              next[m.id] = m
+              changed = true
+            }
           }
         }
         if (delta.removedMachines) {
           for (const id of delta.removedMachines) {
-            delete machines[id]
+            if (id in next) {
+              delete next[id]
+              changed = true
+            }
           }
         }
+        if (changed) machines = next
       }
 
       let players = state.players
@@ -148,6 +277,9 @@ export const useWorldStore = create<WorldState>((set) => ({
 
       const warps = delta.warps !== undefined ? delta.warps : state.warps
       const dimensions = delta.dimensions ?? state.dimensions
+      const dimChunkCounts = delta.dimChunkCounts ?? state.dimChunkCounts
+      const dimForceCounts = delta.dimForceCounts ?? state.dimForceCounts
+      const dimMachineCounts = delta.dimMachineCounts ?? state.dimMachineCounts
       const hasCurrentDim = dimensions.some((d) => d.dim === state.selectedDim)
 
       return {
@@ -156,6 +288,9 @@ export const useWorldStore = create<WorldState>((set) => ({
         machines,
         players,
         warps,
+        dimChunkCounts,
+        dimForceCounts,
+        dimMachineCounts,
         serverTick: delta.serverTick ?? state.serverTick,
         tps: delta.tps ?? state.tps,
         updatedAt: delta.updatedAt ?? Date.now(),

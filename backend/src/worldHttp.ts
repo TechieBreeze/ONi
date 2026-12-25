@@ -2,12 +2,28 @@ import express from "express"
 import crypto from "crypto"
 import fs from "fs"
 import path from "path"
+import zlib from "zlib"
 import Global from "./global/index.js"
 import { Config } from "./interface.js"
 import { loggerServer as logger } from "./logger.js"
 import { worldModel } from "@oni/interface"
 
 const SERVER_INSTANCE_ID = crypto.randomUUID()
+
+function sendJsonCompressed(req: express.Request, res: express.Response, payload: unknown): void {
+    const json = JSON.stringify(payload)
+    const ae = String(req.headers["accept-encoding"] || "")
+    if (ae.includes("gzip") && json.length >= 1024) {
+        const gz = zlib.gzipSync(Buffer.from(json, "utf8"), { level: 6 })
+        res.setHeader("Content-Encoding", "gzip")
+        res.setHeader("Vary", "Accept-Encoding")
+        res.setHeader("Content-Type", "application/json; charset=utf-8")
+        res.send(gz)
+        return
+    }
+    res.setHeader("Content-Type", "application/json; charset=utf-8")
+    res.send(json)
+}
 
 function resolveWorldDataDir(): string {
     return path.resolve(process.cwd(), "data/world")
@@ -78,11 +94,59 @@ export function registerWorldHttpRoutes(app: express.Express, config: Config): v
             ...stats,
             instanceId: SERVER_INSTANCE_ID,
             needResync: Global.world.subChunks.size === 0,
+            activeViewers: Global.world.getActiveViewerCount(),
             serverTime: Date.now()
         })
     })
 
-    // 2. Fetch current 3D snapshot (optional ?dim=0)
+    // 1b. Active /world3d viewer presence heartbeat (allows GTNH mod to enter standby when 0 viewers)
+    app.post("/api/world/viewer/ping", (req, res) => {
+        if (!isAuthorizedUser(req)) {
+            res.status(401).json({ ok: false, error: "Unauthorized" })
+            return
+        }
+        const viewerId = typeof req.body?.viewerId === "string" && req.body.viewerId.trim()
+            ? req.body.viewerId.trim().slice(0, 64)
+            : "anon"
+        const activeViewers = Global.world.pingViewer(viewerId)
+        res.json({ ok: true, activeViewers })
+    })
+
+    app.post("/api/world/viewer/leave", (req, res) => {
+        if (!isAuthorizedUser(req)) {
+            res.status(401).json({ ok: false, error: "Unauthorized" })
+            return
+        }
+        const viewerId = typeof req.body?.viewerId === "string" ? req.body.viewerId.trim().slice(0, 64) : ""
+        const activeViewers = Global.world.removeViewer(viewerId)
+        res.json({ ok: true, activeViewers })
+    })
+
+    // 2. Lazy per-dimension gzipped fetch (only loads the active dimension on demand!)
+    app.get("/api/world/dim/:dim", (req, res) => {
+        if (!isAuthorizedSync(req, config)) {
+            res.status(401).json({ ok: false, error: "Unauthorized" })
+            return
+        }
+        const dim = Number(req.params.dim)
+        if (!Number.isFinite(dim)) {
+            res.status(400).json({ ok: false, error: "Invalid dim" })
+            return
+        }
+        const snap = Global.world.getSnapshot(dim)
+        sendJsonCompressed(req, res, {
+            ok: true,
+            dim,
+            subChunks: snap.subChunks,
+            machines: snap.machines,
+            dimChunkCounts: snap.dimChunkCounts,
+            dimForceCounts: snap.dimForceCounts,
+            dimMachineCounts: snap.dimMachineCounts,
+            updatedAt: snap.updatedAt,
+        })
+    })
+
+    // 2b. Fetch current 3D snapshot (optional ?dim=0, gzipped)
     app.get("/api/world/snapshot", (req, res) => {
         if (!isAuthorizedSync(req, config)) {
             res.status(401).json({ ok: false, error: "Unauthorized" })
@@ -90,7 +154,7 @@ export function registerWorldHttpRoutes(app: express.Express, config: Config): v
         }
         const dim = req.query.dim !== undefined ? Number(req.query.dim) : undefined
         const snapshot = Global.world.getSnapshot(Number.isFinite(dim) ? dim : undefined)
-        res.json({ ok: true, demoActive: Global.world.demoActive, snapshot })
+        sendJsonCompressed(req, res, { ok: true, demoActive: Global.world.demoActive, snapshot })
     })
 
     // 3. Load / stop built-in GTNH 3D demo factory for immediate web testing
@@ -147,13 +211,22 @@ export function registerWorldHttpRoutes(app: express.Express, config: Config): v
         res.sendFile(pngPath)
     })
 
-    app.get("/api/world/atlas-map.json", (_req, res) => {
+    app.get("/api/world/atlas-map.json", (req, res) => {
         const mapPath = path.join(resolveWorldDataDir(), "atlas-map.json")
         if (!fs.existsSync(mapPath)) {
             res.status(404).json({ ok: false, available: false })
             return
         }
         res.setHeader("Cache-Control", "public, max-age=300")
+        const ae = String(req.headers["accept-encoding"] || "")
+        if (ae.includes("gzip")) {
+            const gz = zlib.gzipSync(fs.readFileSync(mapPath), { level: 6 })
+            res.setHeader("Content-Encoding", "gzip")
+            res.setHeader("Vary", "Accept-Encoding")
+            res.setHeader("Content-Type", "application/json; charset=utf-8")
+            res.send(gz)
+            return
+        }
         res.type("application/json")
         res.sendFile(mapPath)
     })

@@ -42,7 +42,13 @@ public class WorldSyncScheduler {
     private long tickCounter = 0;
     private int chunkCursor = 0;
     private volatile boolean pendingClearCache = false;
+    private boolean initialBootstrapDone = false;
+    private int idleChunkPasses = 0;
     private final Map<String, String> sentSubChunkHashes = new HashMap<String, String>();
+    private final Map<String, String> sentMachineHashes = new HashMap<String, String>();
+    private String lastDimsDigest = "";
+    private String lastWarpsDigest = "";
+    private String lastPlayersDigest = "";
     private List<WarpInspector.WarpPoint> cachedWarps = Collections.emptyList();
     private int lastForceLoadedCount = 0;
 
@@ -86,15 +92,47 @@ public class WorldSyncScheduler {
         if (pendingClearCache) {
             pendingClearCache = false;
             sentSubChunkHashes.clear();
+            sentMachineHashes.clear();
+            lastDimsDigest = "";
+            lastWarpsDigest = "";
+            lastPlayersDigest = "";
+            initialBootstrapDone = false;
+            idleChunkPasses = 0;
             chunkCursor = 0;
         }
 
         tickCounter++;
+        boolean hasViewers = http.activeViewers.get() > 0;
+        boolean inStandby = !hasViewers && initialBootstrapDone;
+
+        // Low-bandwidth Standby Mode when 0 users are viewing /world3d:
+        // Skip all chunk/machine scans and only send a tiny ~80-byte heartbeat every 100 ticks (5s)
+        // so opening /world3d wakes up live syncing within <= 5s while using < 2 MB/day!
+        if (inStandby) {
+            if ((tickCounter % 100) != 0) {
+                return;
+            }
+            long nowMs = System.currentTimeMillis();
+            JsonObject hb = new JsonObject();
+            hb.addProperty("serverTick", tickCounter);
+            hb.addProperty("tps", computeTps(server));
+            hb.addProperty("updatedAt", nowMs);
+            JsonArray players = collectPlayers(server, nowMs);
+            String pDigest = playersDigest(players);
+            if (!pDigest.equals(lastPlayersDigest)) {
+                lastPlayersDigest = pDigest;
+                hb.add("players", players);
+            }
+            http.submitPayload(hb);
+            return;
+        }
+
         boolean syncPlayers = (tickCounter % config.playerSyncIntervalTicks) == 0;
         boolean syncMachines = (tickCounter % config.machineSyncIntervalTicks) == 0;
         boolean syncChunks = (tickCounter % config.chunkSyncIntervalTicks) == 0;
+        boolean heartbeat = (tickCounter % 100) == 0;
 
-        if (!syncPlayers && !syncMachines && !syncChunks) {
+        if (!syncPlayers && !syncMachines && !syncChunks && !heartbeat) {
             return;
         }
 
@@ -103,6 +141,8 @@ public class WorldSyncScheduler {
         payload.addProperty("serverTick", tickCounter);
         payload.addProperty("tps", computeTps(server));
         payload.addProperty("updatedAt", nowMs);
+
+        boolean hasContent = heartbeat;
 
         JsonArray dimsArr = new JsonArray();
         if (server.worldServers != null) {
@@ -114,36 +154,65 @@ public class WorldSyncScheduler {
                 dimsArr.add(d);
             }
         }
-        if (dimsArr.size() > 0) {
+        String dDigest = dimsArr.toString();
+        if (dimsArr.size() > 0 && !dDigest.equals(lastDimsDigest)) {
+            lastDimsDigest = dDigest;
             payload.add("dimensions", dimsArr);
+            hasContent = true;
         }
 
         if (syncPlayers) {
-            payload.add("players", collectPlayers(server, nowMs));
+            JsonArray players = collectPlayers(server, nowMs);
+            String pDigest = playersDigest(players);
+            if (!pDigest.equals(lastPlayersDigest)) {
+                lastPlayersDigest = pDigest;
+                payload.add("players", players);
+                hasContent = true;
+            }
         }
 
         if (syncMachines && config.syncWarps) {
             cachedWarps = WarpInspector.collectWarps();
-            payload.add("warps", WarpInspector.toJsonArray(cachedWarps));
+            JsonArray warpsArr = WarpInspector.toJsonArray(cachedWarps);
+            String wDigest = warpsArr.toString();
+            if (!wDigest.equals(lastWarpsDigest)) {
+                lastWarpsDigest = wDigest;
+                payload.add("warps", warpsArr);
+                hasContent = true;
+            }
         }
 
         if (syncMachines || syncChunks) {
             List<ChunkRef> targets = collectTargetChunks(server);
             if (syncMachines) {
-                JsonArray machines = collectMachines(targets, nowMs);
-                if (machines.size() > 0) {
-                    payload.add("machines", machines);
+                MachineDelta mDelta = collectChangedMachines(targets, nowMs);
+                if (mDelta.changed.size() > 0) {
+                    payload.add("machines", mDelta.changed);
+                    hasContent = true;
+                }
+                if (mDelta.removed.size() > 0) {
+                    payload.add("removedMachines", mDelta.removed);
+                    hasContent = true;
                 }
             }
             if (syncChunks) {
                 JsonArray subChunks = collectChangedSubChunks(targets);
                 if (subChunks.size() > 0) {
                     payload.add("subChunks", subChunks);
+                    hasContent = true;
+                    idleChunkPasses = 0;
+                } else if (!initialBootstrapDone && !sentSubChunkHashes.isEmpty()) {
+                    idleChunkPasses++;
+                    if (idleChunkPasses >= 3) {
+                        initialBootstrapDone = true;
+                    }
                 }
             }
         }
 
-        http.submitPayload(payload);
+        if (hasContent) {
+            http.submitPayload(payload);
+        }
     }
 
     private double computeTps(MinecraftServer server) {
@@ -356,19 +425,58 @@ public class WorldSyncScheduler {
         }
     }
 
+    private String playersDigest(JsonArray players) {
+        if (players == null || players.size() == 0) return "[]";
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < players.size(); i++) {
+            JsonObject p = players.get(i).getAsJsonObject();
+            sb.append(p.has("name") ? p.get("name").getAsString() : "").append(':')
+              .append(p.has("dim") ? p.get("dim").getAsInt() : 0).append(':')
+              .append(p.has("x") ? p.get("x").getAsDouble() : 0).append(',')
+              .append(p.has("y") ? p.get("y").getAsDouble() : 0).append(',')
+              .append(p.has("z") ? p.get("z").getAsDouble() : 0).append(',')
+              .append(p.has("yaw") ? p.get("yaw").getAsFloat() : 0).append(',')
+              .append(p.has("pitch") ? p.get("pitch").getAsFloat() : 0).append(';');
+        }
+        return sb.toString();
+    }
+
+    private static class MachineDelta {
+        final JsonArray changed = new JsonArray();
+        final JsonArray removed = new JsonArray();
+    }
+
     @SuppressWarnings("unchecked")
-    private JsonArray collectMachines(List<ChunkRef> targets, long nowMs) {
-        JsonArray arr = new JsonArray();
+    private MachineDelta collectChangedMachines(List<ChunkRef> targets, long nowMs) {
+        MachineDelta delta = new MachineDelta();
+        Set<String> seenIds = new HashSet<String>();
         for (ChunkRef ref : targets) {
             Collection<TileEntity> tiles = ref.chunk.chunkTileEntityMap.values();
             for (TileEntity te : tiles) {
-                JsonObject m = MachineInspector.inspect(ref.dim, te, nowMs);
-                if (m != null) {
-                    arr.add(m);
+                JsonObject m = MachineInspector.inspect(ref.dim, te, 0L);
+                if (m == null || !m.has("id")) continue;
+                String id = m.get("id").getAsString();
+                seenIds.add(id);
+                String hash = m.toString();
+                String prev = sentMachineHashes.get(id);
+                if (!hash.equals(prev)) {
+                    sentMachineHashes.put(id, hash);
+                    m.addProperty("updatedAt", nowMs);
+                    delta.changed.add(m);
                 }
             }
         }
-        return arr;
+        if (!sentMachineHashes.isEmpty()) {
+            List<String> gone = new ArrayList<String>();
+            for (String id : sentMachineHashes.keySet()) {
+                if (!seenIds.contains(id)) gone.add(id);
+            }
+            for (String id : gone) {
+                sentMachineHashes.remove(id);
+                delta.removed.add(new com.google.gson.JsonPrimitive(id));
+            }
+        }
+        return delta;
     }
 
     /**

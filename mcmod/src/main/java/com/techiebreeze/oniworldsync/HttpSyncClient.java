@@ -13,6 +13,7 @@ import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.zip.GZIPOutputStream;
 
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
@@ -28,6 +29,8 @@ public class HttpSyncClient {
 
     public final AtomicLong totalSent = new AtomicLong(0);
     public final AtomicLong totalFailed = new AtomicLong(0);
+    public final AtomicLong totalBytesSent = new AtomicLong(0);
+    public final AtomicInteger activeViewers = new AtomicInteger(0);
     public final AtomicInteger lastHttpCode = new AtomicInteger(0);
     public volatile String lastError = "";
     public volatile String lastServerInstanceId = "";
@@ -82,12 +85,23 @@ public class HttpSyncClient {
             conn.setRequestProperty("Content-Type", "application/json; charset=utf-8");
             conn.setRequestProperty("Authorization", "Bearer " + config.token);
 
-            byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
-            conn.setFixedLengthStreamingMode(bytes.length);
+            byte[] rawBytes = body.getBytes(StandardCharsets.UTF_8);
+            byte[] sendBytes = rawBytes;
+            if (rawBytes.length >= 256) {
+                ByteArrayOutputStream gzOut = new ByteArrayOutputStream(rawBytes.length / 4);
+                GZIPOutputStream gzip = new GZIPOutputStream(gzOut);
+                gzip.write(rawBytes);
+                gzip.close();
+                sendBytes = gzOut.toByteArray();
+                conn.setRequestProperty("Content-Encoding", "gzip");
+            }
+
+            conn.setFixedLengthStreamingMode(sendBytes.length);
             OutputStream os = conn.getOutputStream();
-            os.write(bytes);
+            os.write(sendBytes);
             os.flush();
             os.close();
+            totalBytesSent.addAndGet(sendBytes.length);
 
             int code = conn.getResponseCode();
             lastHttpCode.set(code);
@@ -137,6 +151,9 @@ public class HttpSyncClient {
                     shouldResync = true;
                 }
                 lastServerInstanceId = id;
+            }
+            if (obj.has("activeViewers") && obj.get("activeViewers").isJsonPrimitive()) {
+                activeViewers.set(Math.max(0, obj.get("activeViewers").getAsInt()));
             }
             if (obj.has("needResync") && obj.get("needResync").isJsonPrimitive() && obj.get("needResync").getAsBoolean()) {
                 shouldResync = true;

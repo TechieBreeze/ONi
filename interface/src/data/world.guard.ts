@@ -2,7 +2,7 @@
  * Generated type guards for "world.ts".
  * WARNING: Do not manually change this file.
  */
-import { WorldDimensionMeta, WorldSubChunk, WorldMachine, WorldPlayer, WorldSnapshot, WorldDelta } from "./world";
+import { WorldDimensionMeta, WorldConduitStrand, WorldTileVisual, WorldSubChunk, WorldWarp, WorldMachine, WorldPlayer, WorldSnapshot, WorldDelta } from "./world";
 
 export function isWorldDimensionMeta(obj: unknown): obj is WorldDimensionMeta {
     const typedObj = obj as WorldDimensionMeta
@@ -12,6 +12,80 @@ export function isWorldDimensionMeta(obj: unknown): obj is WorldDimensionMeta {
             typeof typedObj === "function") &&
         typeof typedObj["dim"] === "number" &&
         typeof typedObj["name"] === "string"
+    )
+}
+
+export function isWorldConduitStrand(obj: unknown): obj is WorldConduitStrand {
+    const typedObj = obj as WorldConduitStrand
+    return (
+        (typedObj !== null &&
+            typeof typedObj === "object" ||
+            typeof typedObj === "function") &&
+        typeof typedObj["kind"] === "string" &&
+        typeof typedObj["conduitMask"] === "number" &&
+        typeof typedObj["extMask"] === "number"
+    )
+}
+
+export function isWorldTileVisual(obj: unknown): obj is WorldTileVisual {
+    const typedObj = obj as WorldTileVisual
+    return (
+        (typedObj !== null &&
+            typeof typedObj === "object" ||
+            typeof typedObj === "function") &&
+        typeof typedObj["idx"] === "number" &&
+        (typedObj["type"] === "gt_machine" ||
+            typedObj["type"] === "gt_pipe" ||
+            typedObj["type"] === "gt_frame" ||
+            typedObj["type"] === "eio_conduit" ||
+            typedObj["type"] === "te_faces") &&
+        (typeof typedObj["cutout"] === "undefined" ||
+            typedObj["cutout"] === false ||
+            typedObj["cutout"] === true) &&
+        (typeof typedObj["cross"] === "undefined" ||
+            typedObj["cross"] === false ||
+            typedObj["cross"] === true) &&
+        (typeof typedObj["chest"] === "undefined" ||
+            typedObj["chest"] === false ||
+            typedObj["chest"] === true) &&
+        (typeof typedObj["pipeKind"] === "undefined" ||
+            typedObj["pipeKind"] === "item" ||
+            typedObj["pipeKind"] === "fluid" ||
+            typedObj["pipeKind"] === "cable" ||
+            typedObj["pipeKind"] === "logistics") &&
+        (typeof typedObj["tier"] === "undefined" ||
+            typeof typedObj["tier"] === "number") &&
+        (typeof typedObj["facing"] === "undefined" ||
+            typeof typedObj["facing"] === "number") &&
+        (typeof typedObj["active"] === "undefined" ||
+            typedObj["active"] === false ||
+            typedObj["active"] === true) &&
+        (typeof typedObj["overlay"] === "undefined" ||
+            typeof typedObj["overlay"] === "string") &&
+        (typeof typedObj["sides"] === "undefined" ||
+            Array.isArray(typedObj["sides"]) &&
+            typedObj["sides"].every((e: any) =>
+                Array.isArray(e) &&
+                e.every((e: any) =>
+                    typeof e === "string"
+                )
+            )) &&
+        (typeof typedObj["connMask"] === "undefined" ||
+            typeof typedObj["connMask"] === "number") &&
+        (typeof typedObj["thickness"] === "undefined" ||
+            typeof typedObj["thickness"] === "number") &&
+        (typeof typedObj["color"] === "undefined" ||
+            typeof typedObj["color"] === "string") &&
+        (typeof typedObj["insulated"] === "undefined" ||
+            typedObj["insulated"] === false ||
+            typedObj["insulated"] === true) &&
+        (typeof typedObj["facade"] === "undefined" ||
+            typeof typedObj["facade"] === "string") &&
+        (typeof typedObj["conduits"] === "undefined" ||
+            Array.isArray(typedObj["conduits"]) &&
+            typedObj["conduits"].every((e: any) =>
+                isWorldConduitStrand(e) as boolean
+            ))
     )
 }
 
@@ -26,6 +100,9 @@ export function isWorldSubChunk(obj: unknown): obj is WorldSubChunk {
         typeof typedObj["cy"] === "number" &&
         typeof typedObj["cz"] === "number" &&
         typeof typedObj["hash"] === "string" &&
+        (typeof typedObj["forceLoaded"] === "undefined" ||
+            typedObj["forceLoaded"] === false ||
+            typedObj["forceLoaded"] === true) &&
         Array.isArray(typedObj["palette"]) &&
         typedObj["palette"].every((e: any) =>
             typeof e === "string"
@@ -33,7 +110,30 @@ export function isWorldSubChunk(obj: unknown): obj is WorldSubChunk {
         Array.isArray(typedObj["rle"]) &&
         typedObj["rle"].every((e: any) =>
             typeof e === "number"
-        )
+        ) &&
+        (typeof typedObj["teVisuals"] === "undefined" ||
+            Array.isArray(typedObj["teVisuals"]) &&
+            typedObj["teVisuals"].every((e: any) =>
+                isWorldTileVisual(e) as boolean
+            ))
+    )
+}
+
+export function isWorldWarp(obj: unknown): obj is WorldWarp {
+    const typedObj = obj as WorldWarp
+    return (
+        (typedObj !== null &&
+            typeof typedObj === "object" ||
+            typeof typedObj === "function") &&
+        typeof typedObj["name"] === "string" &&
+        typeof typedObj["dim"] === "number" &&
+        typeof typedObj["x"] === "number" &&
+        typeof typedObj["y"] === "number" &&
+        typeof typedObj["z"] === "number" &&
+        (typeof typedObj["yaw"] === "undefined" ||
+            typeof typedObj["yaw"] === "number") &&
+        (typeof typedObj["pitch"] === "undefined" ||
+            typeof typedObj["pitch"] === "number")
     )
 }
 
@@ -125,6 +225,35 @@ export function isWorldSnapshot(obj: unknown): obj is WorldSnapshot {
         typedObj["players"].every((e: any) =>
             isWorldPlayer(e) as boolean
         ) &&
+        (typeof typedObj["warps"] === "undefined" ||
+            Array.isArray(typedObj["warps"]) &&
+            typedObj["warps"].every((e: any) =>
+                isWorldWarp(e) as boolean
+            )) &&
+        (typeof typedObj["dimChunkCounts"] === "undefined" ||
+            (typedObj["dimChunkCounts"] !== null &&
+                typeof typedObj["dimChunkCounts"] === "object" ||
+                typeof typedObj["dimChunkCounts"] === "function") &&
+            Object.entries<any>(typedObj["dimChunkCounts"])
+                .every(([key, value]) => (typeof value === "number" &&
+                    typeof key === "string"))) &&
+        (typeof typedObj["dimForceCounts"] === "undefined" ||
+            (typedObj["dimForceCounts"] !== null &&
+                typeof typedObj["dimForceCounts"] === "object" ||
+                typeof typedObj["dimForceCounts"] === "function") &&
+            Object.entries<any>(typedObj["dimForceCounts"])
+                .every(([key, value]) => (typeof value === "number" &&
+                    typeof key === "string"))) &&
+        (typeof typedObj["dimMachineCounts"] === "undefined" ||
+            (typedObj["dimMachineCounts"] !== null &&
+                typeof typedObj["dimMachineCounts"] === "object" ||
+                typeof typedObj["dimMachineCounts"] === "function") &&
+            Object.entries<any>(typedObj["dimMachineCounts"])
+                .every(([key, value]) => (typeof value === "number" &&
+                    typeof key === "string"))) &&
+        (typeof typedObj["lazy"] === "undefined" ||
+            typedObj["lazy"] === false ||
+            typedObj["lazy"] === true) &&
         (typeof typedObj["serverTick"] === "undefined" ||
             typeof typedObj["serverTick"] === "number") &&
         (typeof typedObj["tps"] === "undefined" ||
@@ -169,6 +298,32 @@ export function isWorldDelta(obj: unknown): obj is WorldDelta {
             typedObj["players"].every((e: any) =>
                 isWorldPlayer(e) as boolean
             )) &&
+        (typeof typedObj["warps"] === "undefined" ||
+            Array.isArray(typedObj["warps"]) &&
+            typedObj["warps"].every((e: any) =>
+                isWorldWarp(e) as boolean
+            )) &&
+        (typeof typedObj["dimChunkCounts"] === "undefined" ||
+            (typedObj["dimChunkCounts"] !== null &&
+                typeof typedObj["dimChunkCounts"] === "object" ||
+                typeof typedObj["dimChunkCounts"] === "function") &&
+            Object.entries<any>(typedObj["dimChunkCounts"])
+                .every(([key, value]) => (typeof value === "number" &&
+                    typeof key === "string"))) &&
+        (typeof typedObj["dimForceCounts"] === "undefined" ||
+            (typedObj["dimForceCounts"] !== null &&
+                typeof typedObj["dimForceCounts"] === "object" ||
+                typeof typedObj["dimForceCounts"] === "function") &&
+            Object.entries<any>(typedObj["dimForceCounts"])
+                .every(([key, value]) => (typeof value === "number" &&
+                    typeof key === "string"))) &&
+        (typeof typedObj["dimMachineCounts"] === "undefined" ||
+            (typedObj["dimMachineCounts"] !== null &&
+                typeof typedObj["dimMachineCounts"] === "object" ||
+                typeof typedObj["dimMachineCounts"] === "function") &&
+            Object.entries<any>(typedObj["dimMachineCounts"])
+                .every(([key, value]) => (typeof value === "number" &&
+                    typeof key === "string"))) &&
         (typeof typedObj["serverTick"] === "undefined" ||
             typeof typedObj["serverTick"] === "number") &&
         (typeof typedObj["tps"] === "undefined" ||

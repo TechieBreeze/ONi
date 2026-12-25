@@ -45,6 +45,11 @@ export default function World3DPage() {
   const machines = useWorldStore((s) => s.machines)
   const players = useWorldStore((s) => s.players)
   const warps = useWorldStore((s) => s.warps)
+  const dimChunkCounts = useWorldStore((s) => s.dimChunkCounts)
+  const dimForceCounts = useWorldStore((s) => s.dimForceCounts)
+  const dimMachineCounts = useWorldStore((s) => s.dimMachineCounts)
+  const loadedDims = useWorldStore((s) => s.loadedDims)
+  const loadingDim = useWorldStore((s) => s.loadingDim)
   const tps = useWorldStore((s) => s.tps)
   const updatedAt = useWorldStore((s) => s.updatedAt)
   const revision = useWorldStore((s) => s.revision)
@@ -64,6 +69,8 @@ export default function World3DPage() {
   const setTimeOfDay = useWorldStore((s) => s.setTimeOfDay)
   const setShowMachineOverlays = useWorldStore((s) => s.setShowMachineOverlays)
   const setSnapshot = useWorldStore((s) => s.setSnapshot)
+  const mergeDimData = useWorldStore((s) => s.mergeDimData)
+  const setLoadingDim = useWorldStore((s) => s.setLoadingDim)
 
   const [sidebarOpen, setSidebarOpen] = useState(true)
   const [machineFilter, setMachineFilter] = useState<"all" | "active" | "error">("all")
@@ -106,6 +113,83 @@ export default function World3DPage() {
       engineRef.current = null
     }
   }, [])
+
+  // Active viewer presence heartbeat: wakes GTNH mod from low-bandwidth standby while /world3d is open & visible
+  useEffect(() => {
+    if (!token) return
+    const base = resolveHttpBase(endpoint)
+    const viewerId =
+      typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+        ? crypto.randomUUID()
+        : `v-${Math.random().toString(36).slice(2)}-${Date.now()}`
+
+    const sendPing = () => {
+      if (document.visibilityState === "hidden") return
+      void fetch(`${base}/api/world/viewer/ping`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ viewerId }),
+      }).catch(() => {})
+    }
+
+    const sendLeave = () => {
+      void fetch(`${base}/api/world/viewer/leave`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ viewerId }),
+        keepalive: true,
+      }).catch(() => {})
+    }
+
+    const onVisChange = () => {
+      if (document.visibilityState === "visible") sendPing()
+      else sendLeave()
+    }
+
+    sendPing()
+    const timer = window.setInterval(sendPing, 15000)
+    document.addEventListener("visibilitychange", onVisChange)
+    window.addEventListener("beforeunload", sendLeave)
+
+    return () => {
+      window.clearInterval(timer)
+      document.removeEventListener("visibilitychange", onVisChange)
+      window.removeEventListener("beforeunload", sendLeave)
+      sendLeave()
+    }
+  }, [endpoint, token])
+
+  // True on-demand lazy dimension loader: fetches gzipped subchunks/machines ONLY for the currently viewed dimension!
+  useEffect(() => {
+    if (!token || loadedDims[selectedDim]) return
+    let cancelled = false
+    const base = resolveHttpBase(endpoint)
+    setLoadingDim(selectedDim)
+
+    void (async () => {
+      try {
+        const res = await fetch(`${base}/api/world/dim/${selectedDim}`, {
+          headers: { Authorization: `Bearer ${token}` },
+        })
+        if (!res.ok) return
+        const json = await res.json()
+        if (cancelled || !json?.ok) return
+        mergeDimData(selectedDim, json.subChunks || [], json.machines || [], {
+          dimChunkCounts: json.dimChunkCounts,
+          dimForceCounts: json.dimForceCounts,
+          dimMachineCounts: json.dimMachineCounts,
+        })
+      } catch {
+        // ignore transient network errors
+      } finally {
+        if (!cancelled) setLoadingDim(null)
+      }
+    })()
+
+    return () => {
+      cancelled = true
+    }
+  }, [selectedDim, loadedDims, token, endpoint, mergeDimData, setLoadingDim])
 
   // Sync store data into Three.js scene
   useEffect(() => {
@@ -178,19 +262,25 @@ export default function World3DPage() {
   }, [warps, warpQuery, dimNameMap])
 
   // Prioritize dimensions with force-loaded chunks + machines + online players
+  // Uses lightweight server-side dimChunkCounts so unloaded dims still show exact stats!
   const sortedDimensions = useMemo(() => {
     const chunkCounts = new Map<number, number>()
     const forceCounts = new Map<number, number>()
     const machineCounts = new Map<number, number>()
     const playerCounts = new Map<number, number>()
-    for (const sc of Object.values(subChunks)) {
-      chunkCounts.set(sc.dim, (chunkCounts.get(sc.dim) ?? 0) + 1)
-      if (sc.forceLoaded) {
-        forceCounts.set(sc.dim, (forceCounts.get(sc.dim) ?? 0) + 1)
+    for (const [k, v] of Object.entries(dimChunkCounts)) chunkCounts.set(Number(k), v)
+    for (const [k, v] of Object.entries(dimForceCounts)) forceCounts.set(Number(k), v)
+    for (const [k, v] of Object.entries(dimMachineCounts)) machineCounts.set(Number(k), v)
+    if (chunkCounts.size === 0) {
+      for (const sc of Object.values(subChunks)) {
+        chunkCounts.set(sc.dim, (chunkCounts.get(sc.dim) ?? 0) + 1)
+        if (sc.forceLoaded) forceCounts.set(sc.dim, (forceCounts.get(sc.dim) ?? 0) + 1)
       }
     }
-    for (const m of Object.values(machines)) {
-      machineCounts.set(m.dim, (machineCounts.get(m.dim) ?? 0) + 1)
+    if (machineCounts.size === 0) {
+      for (const m of Object.values(machines)) {
+        machineCounts.set(m.dim, (machineCounts.get(m.dim) ?? 0) + 1)
+      }
     }
     for (const p of Object.values(players)) {
       playerCounts.set(p.dim, (playerCounts.get(p.dim) ?? 0) + 1)
@@ -209,17 +299,19 @@ export default function World3DPage() {
         if (scoreB !== scoreA) return scoreB - scoreA
         return a.dim - b.dim
       })
-  }, [dimensions, subChunks, machines, players])
+  }, [dimensions, dimChunkCounts, dimForceCounts, dimMachineCounts, subChunks, machines, players])
 
   // Auto-switch to the most active force-loaded dimension when current dim is empty
   useEffect(() => {
-    if (dimStats.total === 0 && dimPlayers.length === 0 && sortedDimensions.length > 0) {
+    if (loadingDim === selectedDim) return
+    const curServerChunks = dimChunkCounts[String(selectedDim)] ?? 0
+    if (dimStats.total === 0 && curServerChunks === 0 && dimPlayers.length === 0 && sortedDimensions.length > 0) {
       const top = sortedDimensions[0]
       if (top.dim !== selectedDim && (top.chunks > 0 || top.players > 0)) {
         setSelectedDim(top.dim)
       }
     }
-  }, [dimStats.total, dimPlayers.length, sortedDimensions, selectedDim, setSelectedDim])
+  }, [dimStats.total, dimChunkCounts, loadingDim, dimPlayers.length, sortedDimensions, selectedDim, setSelectedDim])
 
   const selectedMachine = selectedMachineId ? machines[selectedMachineId] ?? null : null
 
@@ -372,7 +464,10 @@ export default function World3DPage() {
           </span>
           <span className="text-slate-300">
             子区块: <b className="text-white">{dimStats.total}</b>
-            {dimStats.forceLoaded > 0 && (
+            {loadingDim === selectedDim && (
+              <span className="text-amber-300 ml-1 animate-pulse">按需加载中...</span>
+            )}
+            {loadingDim !== selectedDim && dimStats.forceLoaded > 0 && (
               <span className="text-sky-300 ml-1">(常载 {dimStats.forceLoaded})</span>
             )}
           </span>
