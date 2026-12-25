@@ -1,0 +1,11 @@
+[
+  {
+    "modid": "${modId}",
+    "name": "${modName}",
+    "description": "Server-side only GTNH 2.9.3 companion mod that syncs 3D subchunks, GregTech machines, and players to ONi.",
+    "version": "${modVersion}",
+    "mcversion": "${minecraftVersion}",
+    "authorList": ["TechieBreeze"],
+    "credits": "ONi Project"
+  }
+]

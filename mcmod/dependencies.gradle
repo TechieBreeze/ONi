@@ -1,0 +1,3 @@
+// No hard mod dependencies: GT5u / AE2 TileEntities are inspected safely via reflection at runtime.
+dependencies {
+}
