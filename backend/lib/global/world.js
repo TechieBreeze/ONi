@@ -1,0 +1,533 @@
+import { loggerGlobal as logger } from "../logger.js";
+import { wsWebBroadcast } from "../websocket.js";
+import { newServerToWebMessage } from "@oni/interface";
+const MAX_SUBCHUNKS = 2048;
+function subChunkKey(dim, cx, cy, cz) {
+    return `${dim}:${cx}:${cy}:${cz}`;
+}
+function encodeRle(voxels) {
+    const out = [];
+    if (voxels.length === 0)
+        return out;
+    let cur = voxels[0];
+    let run = 1;
+    for (let i = 1; i < voxels.length; i++) {
+        if (voxels[i] === cur) {
+            run++;
+        }
+        else {
+            out.push(cur, run);
+            cur = voxels[i];
+            run = 1;
+        }
+    }
+    out.push(cur, run);
+    return out;
+}
+function buildDemoScene() {
+    // 2x1x2 subchunk industrial hall (32 x 16 x 32 blocks, cy = 4 => Y in [64..79])
+    const palette = [
+        "minecraft:air:0", // 0
+        "chisel:factoryblock:0", // 1 dark factory floor
+        "chisel:laboratoryblock:0", // 2 clean lab tiles
+        "gregtech:gt.blockcasings:1", // 3 UL/LV casing
+        "gregtech:gt.blockcasings4:1", // 4 clean stainless steel (LSC/EBF)
+        "gregtech:gt.blockcasings5:2", // 5 kanthal heating coil (EBF)
+        "kekztech:kekztech_lsc_casing:0", // 6 LSC capacitor casing
+        "kekztech:kekztech_lsc_glass:0", // 7 LSC glass
+        "gregtech:gt.blockcasings8:0", // 8 chemically inert PTFE casing (LCR)
+        "appliedenergistics2:tile.BlockController:0", // 9 ME Controller
+        "appliedenergistics2:tile.BlockDrive:0", // 10 ME Drive
+        "appliedenergistics2:tile.BlockCraftingUnit:0", // 11 Crafting CPU
+        "minecraft:stained_glass:3", // 12 cyan skylight glass
+        "gregtech:gt.blockmachines:1", // 13 GT controller front block
+        "gregtech:gt.blockcasings2:14", // 14 assembly line casing
+        "minecraft:glowstone:0", // 15 floor light strip
+    ];
+    const grids = new Map();
+    const setBlock = (wx, wy, wz, pid) => {
+        const cx = Math.floor(wx / 16);
+        const cy = Math.floor(wy / 16);
+        const cz = Math.floor(wz / 16);
+        const lx = ((wx % 16) + 16) % 16;
+        const ly = ((wy % 16) + 16) % 16;
+        const lz = ((wz % 16) + 16) % 16;
+        const k = `${cx}:${cy}:${cz}`;
+        let arr = grids.get(k);
+        if (!arr) {
+            arr = new Uint16Array(4096);
+            grids.set(k, arr);
+        }
+        arr[ly * 256 + lz * 16 + lx] = pid;
+    };
+    // Floor (y=64) with lab grid lines & glowstone walkways
+    for (let x = 0; x < 32; x++) {
+        for (let z = 0; z < 32; z++) {
+            const isBorder = x === 0 || x === 31 || z === 0 || z === 31;
+            const isWalkway = (x === 15 || x === 16 || z === 15 || z === 16);
+            const isLight = (x === 15 && z % 6 === 3) || (z === 15 && x % 6 === 3);
+            if (isLight)
+                setBlock(x, 64, z, 15);
+            else if (isBorder)
+                setBlock(x, 64, z, 3);
+            else if (isWalkway)
+                setBlock(x, 64, z, 2);
+            else
+                setBlock(x, 64, z, (x + z) % 4 === 0 ? 2 : 1);
+        }
+    }
+    // Low perimeter walls + glass windows along north/west edges
+    for (let x = 0; x < 32; x++) {
+        for (let y = 65; y <= 69; y++) {
+            const isWindow = y >= 66 && y <= 68 && x % 4 !== 0;
+            setBlock(x, y, 0, isWindow ? 12 : 1);
+        }
+    }
+    for (let z = 0; z < 32; z++) {
+        for (let y = 65; y <= 69; y++) {
+            const isWindow = y >= 66 && y <= 68 && z % 4 !== 0;
+            setBlock(0, y, z, isWindow ? 12 : 1);
+        }
+    }
+    // 1. Lapotronic Supercapacitor (LSC) 5x7x5 at x=4..8, z=4..8, y=65..71
+    for (let x = 4; x <= 8; x++) {
+        for (let z = 4; z <= 8; z++) {
+            for (let y = 65; y <= 71; y++) {
+                const isShell = x === 4 || x === 8 || z === 4 || z === 8 || y === 65 || y === 71;
+                const isGlass = isShell && y >= 66 && y <= 70 && ((x > 4 && x < 8) || (z > 4 && z < 8));
+                if (x === 6 && y === 66 && z === 8) {
+                    setBlock(x, y, z, 13); // LSC controller
+                }
+                else if (isGlass) {
+                    setBlock(x, y, z, 7);
+                }
+                else if (isShell) {
+                    setBlock(x, y, z, 6);
+                }
+                else {
+                    setBlock(x, y, z, 6);
+                }
+            }
+        }
+    }
+    // 2. Electric Blast Furnace (EBF) 3x4x3 at x=21..23, z=4..6, y=65..68
+    for (let x = 21; x <= 23; x++) {
+        for (let z = 4; z <= 6; z++) {
+            for (let y = 65; y <= 68; y++) {
+                if (x === 22 && z === 5 && (y === 66 || y === 67))
+                    continue; // hollow core
+                if (x === 22 && y === 65 && z === 6) {
+                    setBlock(x, y, z, 13); // EBF controller
+                }
+                else if (y === 66 || y === 67) {
+                    setBlock(x, y, z, 5); // Kanthal coils
+                }
+                else {
+                    setBlock(x, y, z, 4); // Heat proof casings
+                }
+            }
+        }
+    }
+    // 3. Large Chemical Reactor (LCR) 3x3x3 at x=21..23, z=20..22, y=65..67
+    for (let x = 21; x <= 23; x++) {
+        for (let z = 20; z <= 22; z++) {
+            for (let y = 65; y <= 67; y++) {
+                if (x === 22 && y === 66 && z === 20) {
+                    setBlock(x, y, z, 13); // LCR controller
+                }
+                else {
+                    setBlock(x, y, z, 8); // PTFE casing
+                }
+            }
+        }
+    }
+    // 4. AE2 Core (3x3x3 ME Controller frame + ME Drives + Crafting CPUs) at x=5..10, z=20..24
+    for (let x = 5; x <= 7; x++) {
+        for (let z = 20; z <= 22; z++) {
+            for (let y = 65; y <= 67; y++) {
+                const edgeCount = (x === 5 || x === 7 ? 1 : 0) + (y === 65 || y === 67 ? 1 : 0) + (z === 20 || z === 22 ? 1 : 0);
+                if (edgeCount >= 2) {
+                    setBlock(x, y, z, 9); // ME Controller hollow cube
+                }
+            }
+        }
+    }
+    for (let y = 65; y <= 68; y++) {
+        setBlock(9, y, 20, 10);
+        setBlock(10, y, 20, 10);
+        setBlock(9, y, 22, 11);
+        setBlock(10, y, 22, 11);
+    }
+    // 5. Assembly Line strip at x=12..24, z=27, y=65..67
+    for (let x = 12; x <= 24; x++) {
+        setBlock(x, 65, 27, 14);
+        setBlock(x, 66, 27, x === 12 ? 13 : 12);
+        setBlock(x, 67, 27, 14);
+    }
+    const now = Date.now();
+    const subChunks = [];
+    for (const [k, arr] of grids.entries()) {
+        const [cx, cy, cz] = k.split(":").map(Number);
+        subChunks.push({
+            dim: 0,
+            cx,
+            cy,
+            cz,
+            hash: `demo-${k}-v1`,
+            palette,
+            rle: encodeRle(arr),
+        });
+    }
+    const machines = [
+        {
+            id: "0:6:66:8",
+            dim: 0,
+            x: 6,
+            y: 66,
+            z: 8,
+            name: "兰波顿超级电容库 (LSC)",
+            kind: "energy",
+            facing: 3,
+            active: true,
+            hasError: false,
+            storedEU: "3200000000",
+            maxEU: "5000000000",
+            maintenanceProblems: 0,
+            info: [
+                "Operational Data: 100%",
+                "Stored EU: 3,200,000,000 / 5,000,000,000 EU",
+                "Avg Input: +180,000 EU/t | Avg Output: -55,000 EU/t",
+                "Passive Loss: 120 EU/t | Maintenance: OK"
+            ],
+            updatedAt: now,
+        },
+        {
+            id: "0:22:65:6",
+            dim: 0,
+            x: 22,
+            y: 65,
+            z: 6,
+            name: "电力高炉 (Electric Blast Furnace)",
+            kind: "gt_multiblock",
+            facing: 3,
+            active: true,
+            hasError: false,
+            progress: 140,
+            maxProgress: 200,
+            maintenanceProblems: 0,
+            info: [
+                "Running: 热硅锭 -> 硅锭 (Kanthal 2700K)",
+                "Progress: 70% (140 / 200 ticks)",
+                "Power Usage: 480 EU/t (HV)"
+            ],
+            updatedAt: now,
+        },
+        {
+            id: "0:22:66:20",
+            dim: 0,
+            x: 22,
+            y: 66,
+            z: 20,
+            name: "大型化学反应釜 (LCR - 苯产线)",
+            kind: "gt_multiblock",
+            facing: 2,
+            active: false,
+            hasError: true,
+            progress: 0,
+            maxProgress: 100,
+            maintenanceProblems: 1,
+            info: [
+                "Status: HALTED - Maintenance Required!",
+                "Problem: 1 项维护故障（需要扳手/胶带修复）",
+                "Input Hatch: 氢气不足"
+            ],
+            updatedAt: now,
+        },
+        {
+            id: "0:6:66:21",
+            dim: 0,
+            x: 6,
+            y: 66,
+            z: 21,
+            name: "AE2 ME 主网络核心",
+            kind: "ae2",
+            facing: 3,
+            active: true,
+            hasError: false,
+            info: [
+                "Channels Used: 148 / 384",
+                "Idle Power: 1,420 AE/t",
+                "Active Crafting CPUs: 2 / 8"
+            ],
+            updatedAt: now,
+        },
+        {
+            id: "0:12:66:27",
+            dim: 0,
+            x: 12,
+            y: 66,
+            z: 27,
+            name: "装配线 (Assembly Line)",
+            kind: "gt_multiblock",
+            facing: 4,
+            active: true,
+            hasError: false,
+            progress: 420,
+            maxProgress: 600,
+            maintenanceProblems: 0,
+            info: [
+                "Crafting: LuV 电动马达 x4",
+                "Progress: 70% (420 / 600 ticks)",
+                "Power Usage: 24,576 EU/t (LuV)"
+            ],
+            updatedAt: now,
+        },
+    ];
+    const players = [
+        {
+            name: "TechieBreeze",
+            dim: 0,
+            x: 15.5,
+            y: 65.0,
+            z: 14.2,
+            yaw: -35,
+            pitch: 10,
+            health: 20,
+            maxHealth: 20,
+            flying: false,
+            sneaking: false,
+            heldItem: "gregtech:gt.metatool.01 (Wrench)",
+            updatedAt: now,
+        },
+        {
+            name: "EngineerBot",
+            dim: 0,
+            x: 19.2,
+            y: 65.0,
+            z: 18.4,
+            yaw: 140,
+            pitch: 5,
+            health: 20,
+            maxHealth: 20,
+            flying: true,
+            sneaking: false,
+            heldItem: "appliedenergistics2:item.ToolWirelessTerminal",
+            updatedAt: now,
+        },
+    ];
+    return {
+        dimensions: [
+            { dim: 0, name: "Overworld (GTNH 示范主基地)" },
+        ],
+        subChunks,
+        machines,
+        players,
+    };
+}
+let demoTimer = null;
+let demoTick = 0;
+let world = {
+    dimensions: new Map(),
+    subChunks: new Map(),
+    machines: new Map(),
+    players: new Map(),
+    serverTick: 0,
+    tps: 20.0,
+    updatedAt: 0,
+    demoActive: false,
+    getSnapshot(dimFilter) {
+        const subChunks = Array.from(this.subChunks.values()).filter(sc => dimFilter === undefined || sc.dim === dimFilter);
+        const machines = Array.from(this.machines.values()).filter(m => dimFilter === undefined || m.dim === dimFilter);
+        const players = Array.from(this.players.values()).filter(p => dimFilter === undefined || p.dim === dimFilter);
+        return {
+            dimensions: Array.from(this.dimensions.values()),
+            subChunks,
+            machines,
+            players,
+            serverTick: this.serverTick,
+            tps: this.tps,
+            updatedAt: this.updatedAt,
+        };
+    },
+    applySync(payload, fromRealServer = true) {
+        if (fromRealServer && this.demoActive) {
+            this.stopDemo();
+        }
+        const now = payload.updatedAt || Date.now();
+        this.updatedAt = now;
+        if (typeof payload.serverTick === "number")
+            this.serverTick = payload.serverTick;
+        if (typeof payload.tps === "number")
+            this.tps = payload.tps;
+        const outDelta = {
+            serverTick: this.serverTick,
+            tps: this.tps,
+            updatedAt: now,
+        };
+        if (payload.dimensions && payload.dimensions.length > 0) {
+            for (const d of payload.dimensions) {
+                this.dimensions.set(d.dim, d);
+            }
+            outDelta.dimensions = Array.from(this.dimensions.values());
+        }
+        if (payload.subChunks && payload.subChunks.length > 0) {
+            const changed = [];
+            for (const sc of payload.subChunks) {
+                const key = subChunkKey(sc.dim, sc.cx, sc.cy, sc.cz);
+                const prev = this.subChunks.get(key);
+                if (!prev || prev.hash !== sc.hash) {
+                    // Maintain LRU order and bounded memory
+                    if (prev)
+                        this.subChunks.delete(key);
+                    this.subChunks.set(key, sc);
+                    changed.push(sc);
+                    if (!this.dimensions.has(sc.dim)) {
+                        this.dimensions.set(sc.dim, { dim: sc.dim, name: `DIM ${sc.dim}` });
+                        outDelta.dimensions = Array.from(this.dimensions.values());
+                    }
+                }
+            }
+            while (this.subChunks.size > MAX_SUBCHUNKS) {
+                const oldestKey = this.subChunks.keys().next().value;
+                if (oldestKey !== undefined)
+                    this.subChunks.delete(oldestKey);
+                else
+                    break;
+            }
+            if (changed.length > 0) {
+                outDelta.subChunks = changed;
+            }
+        }
+        if (payload.removedSubChunks && payload.removedSubChunks.length > 0) {
+            const removed = [];
+            for (const key of payload.removedSubChunks) {
+                if (this.subChunks.delete(key)) {
+                    removed.push(key);
+                }
+            }
+            if (removed.length > 0)
+                outDelta.removedSubChunks = removed;
+        }
+        if (payload.machines && payload.machines.length > 0) {
+            for (const m of payload.machines) {
+                this.machines.set(m.id, { ...m, updatedAt: m.updatedAt || now });
+            }
+            outDelta.machines = payload.machines;
+        }
+        if (payload.removedMachines && payload.removedMachines.length > 0) {
+            const removedM = [];
+            for (const id of payload.removedMachines) {
+                if (this.machines.delete(id))
+                    removedM.push(id);
+            }
+            if (removedM.length > 0)
+                outDelta.removedMachines = removedM;
+        }
+        if (payload.players !== undefined) {
+            this.players.clear();
+            for (const p of payload.players) {
+                this.players.set(p.name, { ...p, updatedAt: p.updatedAt || now });
+            }
+            outDelta.players = payload.players;
+        }
+        wsWebBroadcast(newServerToWebMessage("DataWorldUpdate", outDelta));
+        return {
+            changedSubChunks: outDelta.subChunks?.length ?? 0,
+            machines: outDelta.machines?.length ?? 0,
+            players: outDelta.players?.length ?? 0,
+        };
+    },
+    startDemo() {
+        this.stopDemo();
+        this.dimensions.clear();
+        this.subChunks.clear();
+        this.machines.clear();
+        this.players.clear();
+        const demo = buildDemoScene();
+        this.demoActive = true;
+        demoTick = 0;
+        this.applySync({
+            dimensions: demo.dimensions,
+            subChunks: demo.subChunks,
+            machines: demo.machines,
+            players: demo.players,
+            serverTick: 10000,
+            tps: 20.0,
+            updatedAt: Date.now(),
+        }, false);
+        // Broadcast fresh full init so newly loaded demo clears any old client chunks
+        wsWebBroadcast(newServerToWebMessage("DataWorldInit", this.getSnapshot()));
+        // Animate patrol players & EBF/AssLine progress every 1s so users can preview live sync
+        demoTimer = setInterval(() => {
+            if (!this.demoActive)
+                return;
+            demoTick++;
+            const angle = demoTick * 0.22;
+            const now = Date.now();
+            const ebf = this.machines.get("0:22:65:6");
+            const assline = this.machines.get("0:12:66:27");
+            const updatedMachines = [];
+            if (ebf && ebf.maxProgress) {
+                ebf.progress = ((ebf.progress ?? 0) + 15) % ebf.maxProgress;
+                ebf.updatedAt = now;
+                updatedMachines.push({ ...ebf });
+            }
+            if (assline && assline.maxProgress) {
+                assline.progress = ((assline.progress ?? 0) + 20) % assline.maxProgress;
+                assline.updatedAt = now;
+                updatedMachines.push({ ...assline });
+            }
+            const players = [
+                {
+                    name: "TechieBreeze",
+                    dim: 0,
+                    x: 15.5 + Math.cos(angle) * 5.2,
+                    y: 65.0,
+                    z: 15.5 + Math.sin(angle) * 5.2,
+                    yaw: ((-angle * 180) / Math.PI) % 360,
+                    pitch: 8,
+                    health: 20,
+                    maxHealth: 20,
+                    flying: false,
+                    sneaking: false,
+                    heldItem: "gregtech:gt.metatool.01 (Wrench)",
+                    updatedAt: now,
+                },
+                {
+                    name: "EngineerBot",
+                    dim: 0,
+                    x: 15.5 + Math.sin(angle * 0.7) * 8.0,
+                    y: 67.5 + Math.sin(angle * 1.4) * 0.6,
+                    z: 15.5 + Math.cos(angle * 0.7) * 6.5,
+                    yaw: ((angle * 120) / Math.PI) % 360,
+                    pitch: 15,
+                    health: 20,
+                    maxHealth: 20,
+                    flying: true,
+                    sneaking: false,
+                    heldItem: "appliedenergistics2:item.ToolWirelessTerminal",
+                    updatedAt: now,
+                },
+            ];
+            this.applySync({
+                machines: updatedMachines,
+                players,
+                serverTick: 10000 + demoTick * 20,
+                tps: 19.8 + (demoTick % 3) * 0.1,
+                updatedAt: now,
+            }, false);
+        }, 1000);
+        logger.info("world.startDemo", "GTNH 3D demo factory loaded.");
+    },
+    stopDemo() {
+        this.demoActive = false;
+        if (demoTimer) {
+            clearInterval(demoTimer);
+            demoTimer = null;
+        }
+    },
+    init(_config) {
+        logger.debug("world.init", "3D World state store initialized.");
+    }
+};
+export default world;

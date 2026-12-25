@@ -6,6 +6,7 @@ import redstone from "./redstone.js";
 import event from "./event.js";
 import mcServerStatus from "./mcServerStatus.js";
 import staticResources from "./staticResources.js";
+import world from "./world.js";
 let Global = {
     user: user,
     bot: bot,
@@ -15,6 +16,7 @@ let Global = {
     event: event,
     mcServerStatus: mcServerStatus,
     staticResources: staticResources,
+    world: world,
     init(config) {
         user.init(config);
         bot.init(config);
@@ -24,6 +26,7 @@ let Global = {
         event.init(config);
         mcServerStatus.init(config);
         staticResources.init(config);
+        world.init(config);
     }
 };
 export default Global;

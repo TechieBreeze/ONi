@@ -20,6 +20,7 @@ const railItems: RailItem[] = [
   { id: "event", label: "事件", icon: "crisis_alert" },
   { id: "control", label: "控制", icon: "tune--outlined" },
   { id: "ae", label: "AE", icon: "grid_on--outlined" },
+  { id: "world3d", label: "3D视界", icon: "view_in_ar" },
   { id: "bot", label: "BOT", icon: "adb--outlined" },
   { id: "stat", label: "统计", icon: "insert_chart--outlined" },
   { id: "tool", label: "工具", icon: "build--outlined" },

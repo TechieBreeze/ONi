@@ -1,5 +1,5 @@
 import type { Message } from "./base.js"
-import type { aeModel, botModel, commonModel, eventModel, layoutModel, mcServerStatusModel, redstoneModel, userModel, staticModel } from "../index.js"
+import type { aeModel, botModel, commonModel, eventModel, layoutModel, mcServerStatusModel, redstoneModel, userModel, staticModel, worldModel } from "../index.js"
 
 export type AuthResponse = Message<"AuthResponse", userModel.User | null>
 export type DataMcServerStatusSet = Message<"DataMcServerStatusSet", mcServerStatusModel.McServerStatus>
@@ -44,3 +44,7 @@ export type DataRedstoneRemove = Message<"DataRedstoneRemove", string>
 
 // Static Resource Types
 export type StaticBotTask = Message<"StaticBotTask", staticModel.BotTask[]>
+
+// 3D Live World Preview Types
+export type DataWorldInit = Message<"DataWorldInit", worldModel.WorldSnapshot>
+export type DataWorldUpdate = Message<"DataWorldUpdate", worldModel.WorldDelta>

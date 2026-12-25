@@ -820,3 +820,189 @@ export function isStaticBotTask(obj) {
                     typeof e["description"] === "string" &&
                     typeof e["required"] === "boolean"))));
 }
+export function isDataWorldInit(obj) {
+    const typedObj = obj;
+    return ((typedObj !== null &&
+        typeof typedObj === "object" ||
+        typeof typedObj === "function") &&
+        typedObj["type"] === "DataWorldInit" &&
+        (typedObj["data"] !== null &&
+            typeof typedObj["data"] === "object" ||
+            typeof typedObj["data"] === "function") &&
+        Array.isArray(typedObj["data"]["dimensions"]) &&
+        typedObj["data"]["dimensions"].every((e) => (e !== null &&
+            typeof e === "object" ||
+            typeof e === "function") &&
+            typeof e["dim"] === "number" &&
+            typeof e["name"] === "string") &&
+        Array.isArray(typedObj["data"]["subChunks"]) &&
+        typedObj["data"]["subChunks"].every((e) => (e !== null &&
+            typeof e === "object" ||
+            typeof e === "function") &&
+            typeof e["dim"] === "number" &&
+            typeof e["cx"] === "number" &&
+            typeof e["cy"] === "number" &&
+            typeof e["cz"] === "number" &&
+            typeof e["hash"] === "string" &&
+            Array.isArray(e["palette"]) &&
+            e["palette"].every((e) => typeof e === "string") &&
+            Array.isArray(e["rle"]) &&
+            e["rle"].every((e) => typeof e === "number")) &&
+        Array.isArray(typedObj["data"]["machines"]) &&
+        typedObj["data"]["machines"].every((e) => (e !== null &&
+            typeof e === "object" ||
+            typeof e === "function") &&
+            typeof e["id"] === "string" &&
+            typeof e["dim"] === "number" &&
+            typeof e["x"] === "number" &&
+            typeof e["y"] === "number" &&
+            typeof e["z"] === "number" &&
+            typeof e["name"] === "string" &&
+            typeof e["kind"] === "string" &&
+            typeof e["facing"] === "number" &&
+            typeof e["active"] === "boolean" &&
+            typeof e["hasError"] === "boolean" &&
+            (typeof e["progress"] === "undefined" ||
+                typeof e["progress"] === "number") &&
+            (typeof e["maxProgress"] === "undefined" ||
+                typeof e["maxProgress"] === "number") &&
+            (typeof e["storedEU"] === "undefined" ||
+                typeof e["storedEU"] === "string") &&
+            (typeof e["maxEU"] === "undefined" ||
+                typeof e["maxEU"] === "string") &&
+            (typeof e["maintenanceProblems"] === "undefined" ||
+                typeof e["maintenanceProblems"] === "number") &&
+            (typeof e["info"] === "undefined" ||
+                Array.isArray(e["info"]) &&
+                    e["info"].every((e) => typeof e === "string")) &&
+            typeof e["updatedAt"] === "number") &&
+        Array.isArray(typedObj["data"]["players"]) &&
+        typedObj["data"]["players"].every((e) => (e !== null &&
+            typeof e === "object" ||
+            typeof e === "function") &&
+            typeof e["name"] === "string" &&
+            (typeof e["uuid"] === "undefined" ||
+                typeof e["uuid"] === "string") &&
+            typeof e["dim"] === "number" &&
+            typeof e["x"] === "number" &&
+            typeof e["y"] === "number" &&
+            typeof e["z"] === "number" &&
+            typeof e["yaw"] === "number" &&
+            typeof e["pitch"] === "number" &&
+            (typeof e["health"] === "undefined" ||
+                typeof e["health"] === "number") &&
+            (typeof e["maxHealth"] === "undefined" ||
+                typeof e["maxHealth"] === "number") &&
+            (typeof e["sneaking"] === "undefined" ||
+                e["sneaking"] === false ||
+                e["sneaking"] === true) &&
+            (typeof e["flying"] === "undefined" ||
+                e["flying"] === false ||
+                e["flying"] === true) &&
+            (typeof e["heldItem"] === "undefined" ||
+                typeof e["heldItem"] === "string") &&
+            typeof e["updatedAt"] === "number") &&
+        (typeof typedObj["data"]["serverTick"] === "undefined" ||
+            typeof typedObj["data"]["serverTick"] === "number") &&
+        (typeof typedObj["data"]["tps"] === "undefined" ||
+            typeof typedObj["data"]["tps"] === "number") &&
+        typeof typedObj["data"]["updatedAt"] === "number");
+}
+export function isDataWorldUpdate(obj) {
+    const typedObj = obj;
+    return ((typedObj !== null &&
+        typeof typedObj === "object" ||
+        typeof typedObj === "function") &&
+        typedObj["type"] === "DataWorldUpdate" &&
+        (typedObj["data"] !== null &&
+            typeof typedObj["data"] === "object" ||
+            typeof typedObj["data"] === "function") &&
+        (typeof typedObj["data"]["dimensions"] === "undefined" ||
+            Array.isArray(typedObj["data"]["dimensions"]) &&
+                typedObj["data"]["dimensions"].every((e) => (e !== null &&
+                    typeof e === "object" ||
+                    typeof e === "function") &&
+                    typeof e["dim"] === "number" &&
+                    typeof e["name"] === "string")) &&
+        (typeof typedObj["data"]["subChunks"] === "undefined" ||
+            Array.isArray(typedObj["data"]["subChunks"]) &&
+                typedObj["data"]["subChunks"].every((e) => (e !== null &&
+                    typeof e === "object" ||
+                    typeof e === "function") &&
+                    typeof e["dim"] === "number" &&
+                    typeof e["cx"] === "number" &&
+                    typeof e["cy"] === "number" &&
+                    typeof e["cz"] === "number" &&
+                    typeof e["hash"] === "string" &&
+                    Array.isArray(e["palette"]) &&
+                    e["palette"].every((e) => typeof e === "string") &&
+                    Array.isArray(e["rle"]) &&
+                    e["rle"].every((e) => typeof e === "number"))) &&
+        (typeof typedObj["data"]["removedSubChunks"] === "undefined" ||
+            Array.isArray(typedObj["data"]["removedSubChunks"]) &&
+                typedObj["data"]["removedSubChunks"].every((e) => typeof e === "string")) &&
+        (typeof typedObj["data"]["machines"] === "undefined" ||
+            Array.isArray(typedObj["data"]["machines"]) &&
+                typedObj["data"]["machines"].every((e) => (e !== null &&
+                    typeof e === "object" ||
+                    typeof e === "function") &&
+                    typeof e["id"] === "string" &&
+                    typeof e["dim"] === "number" &&
+                    typeof e["x"] === "number" &&
+                    typeof e["y"] === "number" &&
+                    typeof e["z"] === "number" &&
+                    typeof e["name"] === "string" &&
+                    typeof e["kind"] === "string" &&
+                    typeof e["facing"] === "number" &&
+                    typeof e["active"] === "boolean" &&
+                    typeof e["hasError"] === "boolean" &&
+                    (typeof e["progress"] === "undefined" ||
+                        typeof e["progress"] === "number") &&
+                    (typeof e["maxProgress"] === "undefined" ||
+                        typeof e["maxProgress"] === "number") &&
+                    (typeof e["storedEU"] === "undefined" ||
+                        typeof e["storedEU"] === "string") &&
+                    (typeof e["maxEU"] === "undefined" ||
+                        typeof e["maxEU"] === "string") &&
+                    (typeof e["maintenanceProblems"] === "undefined" ||
+                        typeof e["maintenanceProblems"] === "number") &&
+                    (typeof e["info"] === "undefined" ||
+                        Array.isArray(e["info"]) &&
+                            e["info"].every((e) => typeof e === "string")) &&
+                    typeof e["updatedAt"] === "number")) &&
+        (typeof typedObj["data"]["removedMachines"] === "undefined" ||
+            Array.isArray(typedObj["data"]["removedMachines"]) &&
+                typedObj["data"]["removedMachines"].every((e) => typeof e === "string")) &&
+        (typeof typedObj["data"]["players"] === "undefined" ||
+            Array.isArray(typedObj["data"]["players"]) &&
+                typedObj["data"]["players"].every((e) => (e !== null &&
+                    typeof e === "object" ||
+                    typeof e === "function") &&
+                    typeof e["name"] === "string" &&
+                    (typeof e["uuid"] === "undefined" ||
+                        typeof e["uuid"] === "string") &&
+                    typeof e["dim"] === "number" &&
+                    typeof e["x"] === "number" &&
+                    typeof e["y"] === "number" &&
+                    typeof e["z"] === "number" &&
+                    typeof e["yaw"] === "number" &&
+                    typeof e["pitch"] === "number" &&
+                    (typeof e["health"] === "undefined" ||
+                        typeof e["health"] === "number") &&
+                    (typeof e["maxHealth"] === "undefined" ||
+                        typeof e["maxHealth"] === "number") &&
+                    (typeof e["sneaking"] === "undefined" ||
+                        e["sneaking"] === false ||
+                        e["sneaking"] === true) &&
+                    (typeof e["flying"] === "undefined" ||
+                        e["flying"] === false ||
+                        e["flying"] === true) &&
+                    (typeof e["heldItem"] === "undefined" ||
+                        typeof e["heldItem"] === "string") &&
+                    typeof e["updatedAt"] === "number")) &&
+        (typeof typedObj["data"]["serverTick"] === "undefined" ||
+            typeof typedObj["data"]["serverTick"] === "number") &&
+        (typeof typedObj["data"]["tps"] === "undefined" ||
+            typeof typedObj["data"]["tps"] === "number") &&
+        typeof typedObj["data"]["updatedAt"] === "number");
+}

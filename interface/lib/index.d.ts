@@ -29,4 +29,6 @@ export * as userModelGuard from "./data/user.guard.js";
 export * as layoutModel from "./layout/base.js";
 export * as staticModel from "./data/static.js";
 export * as staticModelGuard from "./data/static.guard.js";
+export * as worldModel from "./data/world.js";
+export * as worldModelGuard from "./data/world.guard.js";
 export { newServerToWebMessage, newWebToServerMessage, newServerToOcMessage, newOcToServerMessage, newGeneralMessage } from "./utils/createMessage.js";

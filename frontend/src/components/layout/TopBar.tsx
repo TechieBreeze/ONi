@@ -7,6 +7,7 @@ const pageLabels: Record<string, string> = {
   event: "事件",
   control: "控制",
   ae: "AE",
+  world3d: "3D 视界",
   bot: "BOT",
   stat: "统计",
   tool: "工具",

@@ -20,3 +20,6 @@ data_auto_save_interval: 60
 
 ## OC 长轮询超时时间 [ 毫秒 ]（建议小于 Nginx/Caddy read_timeout）
 oc_poll_timeout_ms: 25000
+
+## 3D 世界同步专用令牌（留空则直接复用 bot.json 中的 Bot Token）
+world_sync_token: ""

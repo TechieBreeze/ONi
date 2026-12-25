@@ -15,6 +15,7 @@ const targets = [
   "src/data/redstone.ts",
   "src/data/user.ts",
   "src/data/static.ts",
+  "src/data/world.ts",
 ]
 
 const bin = path.resolve(

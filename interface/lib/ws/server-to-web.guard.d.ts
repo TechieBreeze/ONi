@@ -1,4 +1,4 @@
-import { AuthResponse, DataMcServerStatusSet, AeOrderResult, LayoutOverview, DataCommonInit, DataCommonSet, DataCommonAdd, DataCommonRemove, DataBotInit, DataBotComponentsSet, DataBotTasksSet, DataBotAdd, DataBotRemove, DataAeInit, DataAeItemsSet, DataAeCpusSet, DataAeLevelMaintainsSet, DataAeAdd, DataAeRemove, DataEventInit, DataEventSet, DataEventAdd, DataEventRemove, DataRedstoneInit, DataRedstoneSet, DataRedstoneAdd, DataRedstoneRemove, StaticBotTask } from "./server-to-web";
+import { AuthResponse, DataMcServerStatusSet, AeOrderResult, LayoutOverview, DataCommonInit, DataCommonSet, DataCommonAdd, DataCommonRemove, DataBotInit, DataBotComponentsSet, DataBotTasksSet, DataBotAdd, DataBotRemove, DataAeInit, DataAeItemsSet, DataAeCpusSet, DataAeLevelMaintainsSet, DataAeAdd, DataAeRemove, DataEventInit, DataEventSet, DataEventAdd, DataEventRemove, DataRedstoneInit, DataRedstoneSet, DataRedstoneAdd, DataRedstoneRemove, StaticBotTask, DataWorldInit, DataWorldUpdate } from "./server-to-web";
 export declare function isAuthResponse(obj: unknown): obj is AuthResponse;
 export declare function isDataMcServerStatusSet(obj: unknown): obj is DataMcServerStatusSet;
 export declare function isAeOrderResult(obj: unknown): obj is AeOrderResult;
@@ -27,3 +27,5 @@ export declare function isDataRedstoneSet(obj: unknown): obj is DataRedstoneSet;
 export declare function isDataRedstoneAdd(obj: unknown): obj is DataRedstoneAdd;
 export declare function isDataRedstoneRemove(obj: unknown): obj is DataRedstoneRemove;
 export declare function isStaticBotTask(obj: unknown): obj is StaticBotTask;
+export declare function isDataWorldInit(obj: unknown): obj is DataWorldInit;
+export declare function isDataWorldUpdate(obj: unknown): obj is DataWorldUpdate;

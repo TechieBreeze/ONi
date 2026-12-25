@@ -1,5 +1,5 @@
 import { allMessageType, messageTypeMap } from "../index.js";
-export declare let newServerToWebMessage: <T extends "AuthResponse" | "DataMcServerStatusSet" | "AeOrderResult" | "LayoutOverview" | "DataCommonInit" | "DataCommonSet" | "DataCommonAdd" | "DataCommonRemove" | "DataBotInit" | "DataBotComponentsSet" | "DataBotTasksSet" | "DataBotAdd" | "DataBotRemove" | "DataAeInit" | "DataAeItemsSet" | "DataAeCpusSet" | "DataAeLevelMaintainsSet" | "DataAeAdd" | "DataAeRemove" | "DataEventInit" | "DataEventSet" | "DataEventAdd" | "DataEventRemove" | "DataRedstoneInit" | "DataRedstoneSet" | "DataRedstoneAdd" | "DataRedstoneRemove" | "StaticBotTask">(type: T, ...args: messageTypeMap.IsOcMessage<Extract<import("../ws/server-to-web.js").AuthResponse, {
+export declare let newServerToWebMessage: <T extends "AuthResponse" | "DataMcServerStatusSet" | "AeOrderResult" | "LayoutOverview" | "DataCommonInit" | "DataCommonSet" | "DataCommonAdd" | "DataCommonRemove" | "DataBotInit" | "DataBotComponentsSet" | "DataBotTasksSet" | "DataBotAdd" | "DataBotRemove" | "DataAeInit" | "DataAeItemsSet" | "DataAeCpusSet" | "DataAeLevelMaintainsSet" | "DataAeAdd" | "DataAeRemove" | "DataEventInit" | "DataEventSet" | "DataEventAdd" | "DataEventRemove" | "DataRedstoneInit" | "DataRedstoneSet" | "DataRedstoneAdd" | "DataRedstoneRemove" | "StaticBotTask" | "DataWorldInit" | "DataWorldUpdate">(type: T, ...args: messageTypeMap.IsOcMessage<Extract<import("../ws/server-to-web.js").AuthResponse, {
     type: T;
 }>> | messageTypeMap.IsOcMessage<Extract<import("../ws/server-to-web.js").DataMcServerStatusSet, {
     type: T;
@@ -54,6 +54,10 @@ export declare let newServerToWebMessage: <T extends "AuthResponse" | "DataMcSer
 }>> | messageTypeMap.IsOcMessage<Extract<import("../ws/server-to-web.js").DataRedstoneRemove, {
     type: T;
 }>> | messageTypeMap.IsOcMessage<Extract<import("../ws/server-to-web.js").StaticBotTask, {
+    type: T;
+}>> | messageTypeMap.IsOcMessage<Extract<import("../ws/server-to-web.js").DataWorldInit, {
+    type: T;
+}>> | messageTypeMap.IsOcMessage<Extract<import("../ws/server-to-web.js").DataWorldUpdate, {
     type: T;
 }>> extends true ? [data: messageTypeMap.DataType<allMessageType.ServerToWeb>[T], target: messageTypeMap.TargetType<allMessageType.ServerToWeb>[T]] : [data: messageTypeMap.DataType<allMessageType.ServerToWeb>[T]]) => Extract<import("../ws/server-to-web.js").AuthResponse, {
     type: T;
@@ -110,6 +114,10 @@ export declare let newServerToWebMessage: <T extends "AuthResponse" | "DataMcSer
 }> | Extract<import("../ws/server-to-web.js").DataRedstoneRemove, {
     type: T;
 }> | Extract<import("../ws/server-to-web.js").StaticBotTask, {
+    type: T;
+}> | Extract<import("../ws/server-to-web.js").DataWorldInit, {
+    type: T;
+}> | Extract<import("../ws/server-to-web.js").DataWorldUpdate, {
     type: T;
 }>;
 export declare let newWebToServerMessage: <T extends "DataAeLevelMaintainsSet" | "DataEventSet" | "AuthRequest" | "OcTaskRunSingle" | "OcTaskAdd" | "OcTaskRemove" | "OcForward" | "AeOrder" | "RedstoneTask" | "BotComponentUpdate">(type: T, ...args: messageTypeMap.IsOcMessage<Extract<import("../ws/web-to-server.js").AuthRequest, {

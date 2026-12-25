@@ -9,6 +9,7 @@ import {
 import { snackbar } from "mdui"
 import { useAuthStore } from "../stores/useAuthStore"
 import { useDataStore } from "../stores/useDataStore"
+import { useWorldStore } from "../stores/useWorldStore"
 import { useWebSocketStore } from "../stores/useWebSocketStore"
 
 export function useWebSocket() {
@@ -219,6 +220,10 @@ function dispatchMessage(msg: allMessageType.ServerToWeb | allMessageType.Genera
     store.removeRedstone(msg.data)
   } else if (wsServerToWebGuard.isDataRedstoneSet(msg)) {
     store.setRedstoneItem(msg.data.uuid, msg.data)
+  } else if (wsServerToWebGuard.isDataWorldInit(msg)) {
+    useWorldStore.getState().setSnapshot(msg.data)
+  } else if (wsServerToWebGuard.isDataWorldUpdate(msg)) {
+    useWorldStore.getState().applyDelta(msg.data)
   } else if (wsGeneralGuard.isInfo(msg)) {
     snackbar({
       message: `服务端消息: ${msg.data.message}`,

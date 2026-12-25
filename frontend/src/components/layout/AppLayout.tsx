@@ -17,6 +17,7 @@ import AePage from "../../pages/AePage"
 import BotPage from "../../pages/BotPage"
 import StatPage from "../../pages/StatPage"
 import ToolPage from "../../pages/ToolPage"
+import World3DPage from "../../pages/World3DPage"
 import DebugPage from "../../pages/DebugPage"
 import SettingsPage from "../../pages/SettingsPage"
 
@@ -44,6 +45,7 @@ export default function AppLayout() {
               <Route path="/event" element={<EventPage />} />
               <Route path="/control" element={<ControlPage />} />
               <Route path="/ae" element={<AePage />} />
+              <Route path="/world3d" element={<World3DPage />} />
               <Route path="/bot" element={<BotPage />} />
               <Route path="/stat" element={<StatPage />} />
               <Route path="/tool" element={<ToolPage />} />

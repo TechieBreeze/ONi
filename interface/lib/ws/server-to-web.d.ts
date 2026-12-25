@@ -1,5 +1,5 @@
 import type { Message } from "./base.js";
-import type { aeModel, botModel, commonModel, eventModel, layoutModel, mcServerStatusModel, redstoneModel, userModel, staticModel } from "../index.js";
+import type { aeModel, botModel, commonModel, eventModel, layoutModel, mcServerStatusModel, redstoneModel, userModel, staticModel, worldModel } from "../index.js";
 export type AuthResponse = Message<"AuthResponse", userModel.User | null>;
 export type DataMcServerStatusSet = Message<"DataMcServerStatusSet", mcServerStatusModel.McServerStatus>;
 export type AeOrderResult = Message<"AeOrderResult", aeModel.AeOrderResult>;
@@ -28,3 +28,5 @@ export type DataRedstoneSet = Message<"DataRedstoneSet", redstoneModel.Redstone>
 export type DataRedstoneAdd = Message<"DataRedstoneAdd", redstoneModel.Redstone>;
 export type DataRedstoneRemove = Message<"DataRedstoneRemove", string>;
 export type StaticBotTask = Message<"StaticBotTask", staticModel.BotTask[]>;
+export type DataWorldInit = Message<"DataWorldInit", worldModel.WorldSnapshot>;
+export type DataWorldUpdate = Message<"DataWorldUpdate", worldModel.WorldDelta>;

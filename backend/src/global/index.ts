@@ -6,6 +6,7 @@ import redstone from "./redstone.js"
 import event from "./event.js"
 import mcServerStatus from "./mcServerStatus.js"
 import staticResources from "./staticResources.js"
+import world from "./world.js"
 
 import { Config } from "../interface.js"
 
@@ -18,6 +19,7 @@ let Global = {
     event: event,
     mcServerStatus: mcServerStatus,
     staticResources: staticResources,
+    world: world,
 
     init(config: Config) {
         user.init(config)
@@ -28,6 +30,7 @@ let Global = {
         event.init(config)
         mcServerStatus.init(config)
         staticResources.init(config)
+        world.init(config)
     }
 }
 

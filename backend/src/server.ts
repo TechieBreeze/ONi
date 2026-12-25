@@ -6,6 +6,7 @@ import { wssWeb, wssOc } from "./websocket.js"
 import { loggerServer as logger } from "./logger.js"
 import { Config } from "./interface.js"
 import { registerOcHttpRoutes } from "./ocHttp.js"
+import { registerWorldHttpRoutes } from "./worldHttp.js"
 
 function resolveFrontendDist(config: Config): string | null {
     const candidates = [
@@ -52,6 +53,9 @@ let Server = {
 
         // Register single-port OC HTTP/HTTPS transport & installer routes
         registerOcHttpRoutes(app, config)
+
+        // Register single-port 3D World Live Sync routes (Companion Mod -> ONi -> Web Three.js)
+        registerWorldHttpRoutes(app, config)
 
         // Single-port frontend SPA static hosting
         const frontendDist = resolveFrontendDist(config)

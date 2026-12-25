@@ -35,6 +35,8 @@ export type ServerToWeb =
     | serverToWeb.DataRedstoneAdd
     | serverToWeb.DataRedstoneRemove
     | serverToWeb.StaticBotTask
+    | serverToWeb.DataWorldInit
+    | serverToWeb.DataWorldUpdate
 
 export type WebToServer = 
     | webToServer.AuthRequest

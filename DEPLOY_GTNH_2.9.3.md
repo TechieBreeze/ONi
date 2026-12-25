@@ -105,3 +105,13 @@ task_handler.lua
   - 启用 GTNH 2.9.3 原生 `setItemEventSubscription` / `setFluidEventSubscription`，后续仅对发生变动的物品按 1 秒节流执行 O(1) `getItemInNetwork` 精准校验并推送 `DataAeItemsDelta`；
   - 合成下单与库存维持全部改为 O(1) `getCraftable` / `getItemInNetwork` + 非阻塞异步状态追踪，并支持流体与 SNBT 区分。
 - **LSC & 储罐免版本失效**：优先调用 GTNH 2.9.3 原生 `DriverLSC`（`getStoredEUString` / `getEUCapacityString`）并自动计算实时 `avgIO`；所有储罐解析均改为去色码 + 关键词正则匹配，不再依赖固定行号。
+
+---
+
+## 5. 网页版 3D 实时世界预览（`/world3d` + 纯服务端 Mod）
+
+- **前端入口**：登录 ONi 网页后点击左侧导航栏 **「3D 视界」**（支持轨道视角与 WASD 自由漫游、点击机器查看实时状态、在线玩家跟随，以及一键加载「示范工厂」体验）。
+- **面板服接入**：将 [mcmod](mcmod/README.md) 编译出的 `oniworldsync-*.jar` 仅放入 GTNH 2.9.3 面板服的 `mods/` 目录（**玩家客户端无需安装**），并在 `config/oniworldsync.cfg` 中填写：
+  - `endpointUrl = https://oni.yourdomain.com/api/world/sync`
+  - `token = <backend/config.yml 中的 world_sync_token 或任意 Bot Token>`
+  - 使用 `/onisync region add <dim> <x1> <z1> <x2> <z2>` 添加常驻监控基地范围。
