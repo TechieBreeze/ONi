@@ -298,14 +298,18 @@ function encodePng(width, height, rgba) {
   ])
 }
 
-function normalizeToTile16(img) {
+function normalizeToTile16(img, tileIndex = 0) {
   const { width, height, rgba } = img
-  // Vertical animated strip (e.g. water_still 16x512, lava_still 16x320) -> take frame 0
-  const srcH = height >= width && height % width === 0 ? width : height
-  const srcW = width
+  // Vertical animated strip (e.g. water_still 16x512) -> take frame 0
+  // Horizontal multi-state strip (e.g. Railcraft 32x16, 48x16, 64x16) -> slice exact horizontal square tile!
+  const isHorizStrip = width > height && width % height === 0
+  const isVertStrip = height >= width && height % width === 0
+  const srcH = isVertStrip ? width : height
+  const srcW = isHorizStrip ? height : width
+  const offsetX = isHorizStrip ? Math.min(tileIndex, Math.floor(width / height) - 1) * srcW : 0
 
   const out = new Uint8Array(TILE_SIZE * TILE_SIZE * 4)
-  if (srcW === TILE_SIZE && srcH === TILE_SIZE) {
+  if (srcW === TILE_SIZE && srcH === TILE_SIZE && offsetX === 0 && width === TILE_SIZE) {
     out.set(rgba.subarray(0, TILE_SIZE * TILE_SIZE * 4))
     return out
   }
@@ -314,11 +318,11 @@ function normalizeToTile16(img) {
     const sy0 = Math.floor((y * srcH) / TILE_SIZE)
     const sy1 = Math.max(sy0 + 1, Math.floor(((y + 1) * srcH) / TILE_SIZE))
     for (let x = 0; x < TILE_SIZE; x++) {
-      const sx0 = Math.floor((x * srcW) / TILE_SIZE)
-      const sx1 = Math.max(sx0 + 1, Math.floor(((x + 1) * srcW) / TILE_SIZE))
+      const sx0 = offsetX + Math.floor((x * srcW) / TILE_SIZE)
+      const sx1 = Math.max(sx0 + 1, offsetX + Math.floor(((x + 1) * srcW) / TILE_SIZE))
       let r = 0, g = 0, b = 0, a = 0, cnt = 0
       for (let sy = sy0; sy < sy1 && sy < srcH; sy++) {
-        for (let sx = sx0; sx < sx1 && sx < srcW; sx++) {
+        for (let sx = sx0; sx < sx1 && sx < width; sx++) {
           const i = (sy * width + sx) * 4
           const alpha = rgba[i + 3]
           r += rgba[i] * alpha
@@ -830,7 +834,32 @@ function buildModdedBlockRules(texIndex, existingRules, extraBlockIds) {
     if (gtPipeSteel) blocks["gregtech:gt.blockcasings2:13"] = { all: gtPipeSteel }
     if (gtPipeTitanium) blocks["gregtech:gt.blockcasings2:14"] = { all: gtPipeTitanium }
     if (gtPipeTungsten) blocks["gregtech:gt.blockcasings2:15"] = { all: gtPipeTungsten }
-    blocks["gregtech:gt.blockframes"] = { all: gtSteel }
+  }
+
+  // GT5u Frame Boxes (real GregTech frameGt cutout lattice + material RGB tint!)
+  const gtFrameTex = texIndex.has("gregtech:materialicons/none/framegt")
+    ? "gregtech:materialicons/none/framegt"
+    : gtSteel
+  if (gtFrameTex) {
+    const frameMaterials = {
+      19: "#80c8f0",  // Aluminium
+      28: "#dca0f0",  // Titanium
+      32: "#c8c8c8",  // Iron
+      35: "#ff6400",  // Copper
+      86: "#ffff1e",  // Gold
+      300: "#e0842a", // Bronze
+      301: "#ffb400", // Brass
+      302: "#b4b478", // Invar
+      304: "#80c8f0", // Aluminium alloy
+      305: "#8c96a4", // Steel
+      306: "#c8c8dc", // Stainless Steel
+      316: "#6464a0", // TungstenSteel
+      324: "#383838", // Naquadah
+    }
+    blocks["gregtech:gt.blockframes"] = { all: gtFrameTex, cutout: true, tint: "#94a3b8" }
+    for (const [metaId, hex] of Object.entries(frameMaterials)) {
+      blocks[`gregtech:gt.blockframes:${metaId}`] = { all: gtFrameTex, cutout: true, tint: hex }
+    }
   }
 
   // BlockCasings3 (gt.blockcasings3:0..15): 10=Grate, 11=Cleanroom Filter Vent, 12=RadProof, 13..15=Fireboxes
@@ -1101,9 +1130,11 @@ function buildModdedBlockRules(texIndex, existingRules, extraBlockIds) {
   const apiaryTop = pick(["forestry"], [/^apiary\.1$/i]) || apiarySide
   if (apiarySide) blocks["Forestry:apiculture"] = { top: apiaryTop, bottom: apiaryTop, side: apiarySide }
 
-  // --- Railcraft (EXACT EnumMachineAlpha & EnumMachineBeta!) ---
+  // --- Railcraft (EXACT EnumMachineAlpha & EnumMachineBeta with sliced horizontal tiles #0=top, #1=side!) ---
+  const rcSlice = (baseKey, idx) => (texIndex.has(`${baseKey}#${idx}`) ? `${baseKey}#${idx}` : baseKey)
   const rcCoke = pick(["railcraft"], [/^coke\.oven$/i])
   const rcBlast = pick(["railcraft"], [/^blast\.furnace$/i])
+  const rcWaterTank = pick(["railcraft"], [/^tank\.water$/i])
   const rcIronWall = pick(["railcraft"], [/^tank\.iron\.wall$/i])
   const rcIronGauge = pick(["railcraft"], [/^tank\.iron\.gauge$/i])
   const rcIronValve = pick(["railcraft"], [/^tank\.iron\.valve$/i])
@@ -1111,18 +1142,19 @@ function buildModdedBlockRules(texIndex, existingRules, extraBlockIds) {
   const rcBoilerHigh = pick(["railcraft"], [/^boiler\.tank\.pressure\.high$/i])
   const rcFireSolid = pick(["railcraft"], [/^boiler\.firebox\.solid$/i])
   const rcFireFluid = pick(["railcraft"], [/^boiler\.firebox\.liquid$/i])
-  if (rcCoke) blocks["Railcraft:machine.alpha:7"] = { all: rcCoke }
-  if (rcBlast) blocks["Railcraft:machine.alpha:12"] = { all: rcBlast }
-  if (texIndex.has("minecraft:planks_oak")) blocks["Railcraft:machine.alpha:14"] = { all: "minecraft:planks_oak" }
-  if (rcCoke) blocks["Railcraft:machine.alpha"] = { all: rcCoke }
-  if (rcIronWall) blocks["Railcraft:machine.beta:0"] = { all: rcIronWall }
+  if (rcCoke) blocks["Railcraft:machine.alpha:7"] = { top: rcSlice(rcCoke, 0), bottom: rcSlice(rcCoke, 0), side: rcSlice(rcCoke, 1) }
+  if (rcBlast) blocks["Railcraft:machine.alpha:12"] = { top: rcSlice(rcBlast, 0), bottom: rcSlice(rcBlast, 0), side: rcSlice(rcBlast, 1) }
+  if (rcWaterTank) blocks["Railcraft:machine.alpha:14"] = { top: rcSlice(rcWaterTank, 0), bottom: rcSlice(rcWaterTank, 0), side: rcSlice(rcWaterTank, 1) }
+  else if (texIndex.has("minecraft:planks_oak")) blocks["Railcraft:machine.alpha:14"] = { all: "minecraft:planks_oak" }
+  if (rcCoke) blocks["Railcraft:machine.alpha"] = { top: rcSlice(rcCoke, 0), bottom: rcSlice(rcCoke, 0), side: rcSlice(rcCoke, 1) }
+  if (rcIronWall) blocks["Railcraft:machine.beta:0"] = { top: rcSlice(rcIronWall, 0), bottom: rcSlice(rcIronWall, 0), side: rcSlice(rcIronWall, 1) }
   if (rcIronGauge) blocks["Railcraft:machine.beta:1"] = { all: rcIronGauge, transparent: true }
-  if (rcIronValve) blocks["Railcraft:machine.beta:2"] = { all: rcIronValve }
-  if (rcBoilerLow) blocks["Railcraft:machine.beta:3"] = { all: rcBoilerLow }
-  if (rcBoilerHigh) blocks["Railcraft:machine.beta:4"] = { all: rcBoilerHigh }
-  if (rcFireSolid) blocks["Railcraft:machine.beta:5"] = { all: rcFireSolid }
-  if (rcFireFluid) blocks["Railcraft:machine.beta:6"] = { all: rcFireFluid }
-  if (rcIronWall) blocks["Railcraft:machine.beta"] = { all: rcIronWall }
+  if (rcIronValve) blocks["Railcraft:machine.beta:2"] = { top: rcSlice(rcIronValve, 0), bottom: rcSlice(rcIronValve, 0), side: rcSlice(rcIronValve, 1) }
+  if (rcBoilerLow) blocks["Railcraft:machine.beta:3"] = { top: rcSlice(rcBoilerLow, 0), bottom: rcSlice(rcBoilerLow, 0), side: rcSlice(rcBoilerLow, 1) }
+  if (rcBoilerHigh) blocks["Railcraft:machine.beta:4"] = { top: rcSlice(rcBoilerHigh, 0), bottom: rcSlice(rcBoilerHigh, 0), side: rcSlice(rcBoilerHigh, 1) }
+  if (rcFireSolid) blocks["Railcraft:machine.beta:5"] = { top: rcSlice(rcFireSolid, 0), bottom: rcSlice(rcFireSolid, 0), side: rcSlice(rcFireSolid, 1) }
+  if (rcFireFluid) blocks["Railcraft:machine.beta:6"] = { top: rcSlice(rcFireFluid, 0), bottom: rcSlice(rcFireFluid, 0), side: rcSlice(rcFireFluid, 1) }
+  if (rcIronWall) blocks["Railcraft:machine.beta"] = { top: rcSlice(rcIronWall, 0), bottom: rcSlice(rcIronWall, 0), side: rcSlice(rcIronWall, 1) }
 
   // --- BuildCraft Tanks & OpenBlocks Elevator/Tank & ExtraUtilities Pipes ---
   const bcTankSide = pick(["buildcraftfactory"], [/^tankblock\/side$/i])
@@ -1459,9 +1491,17 @@ async function main() {
           skippedPngs++
           continue
         }
-        const rgba16 = normalizeToTile16(decoded)
+        const rgba16 = normalizeToTile16(decoded, 0)
         const alphaInfo = analyzeTileAlpha(rgba16)
         texIndex.set(key, { rgba16, ...alphaInfo })
+        // Also slice horizontal multi-tile strips (e.g. Railcraft 32x16, 48x16, 64x16) into key#0, key#1, ...
+        if (decoded.width > decoded.height && decoded.width % decoded.height === 0) {
+          const count = Math.min(6, Math.floor(decoded.width / decoded.height))
+          for (let ti = 0; ti < count; ti++) {
+            const sliceRgba = normalizeToTile16(decoded, ti)
+            texIndex.set(`${key}#${ti}`, { rgba16: sliceRgba, ...analyzeTileAlpha(sliceRgba) })
+          }
+        }
         parsedPngs++
       } catch {
         skippedPngs++
@@ -1535,6 +1575,7 @@ async function main() {
       k.startsWith("buildcraftfactory:") ||
       k.startsWith("metalbarrels:") ||
       k.startsWith("etfuturum:metalbarrels/") ||
+      k === "gregtech:materialicons/none/framegt" ||
       /^natura:(barley|cotton)_\d+$/.test(k)
     if (mustKeep && usedTileKeys.size < args.maxTiles) {
       usedTileKeys.add(k)

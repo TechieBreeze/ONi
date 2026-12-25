@@ -711,6 +711,16 @@ export class TextureAtlasManager {
     return null
   }
   /**
+   * Returns real GT5u Frame Box cutout texture (`gregtech:materialicons/none/framegt`) tinted by material hex.
+   */
+  public getGtFrameUv(hex?: string): FaceUV {
+    const tint = parseHexTint(hex || "#94a3b8")
+    const coord = this.remoteTileCoords.get("gregtech:materialicons/none/framegt")
+    if (coord) return this.rectToUv(coord[0], coord[1], tint)
+    return this.procUv("pipe_metal", tint)
+  }
+
+  /**
    * Returns a metallic shaded UV (for GT pipes/cables/frames and EnderIO conduit strands).
    */
   public getTintedMetalUv(hex?: string): FaceUV {

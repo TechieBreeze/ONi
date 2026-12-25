@@ -294,28 +294,6 @@ function emitFaceDecal(
 }
 
 /**
- * Emits a 12-edge hollow structural metal frame box (GT5u MTEFrame / gt.blockframes).
- */
-function emitHollowFrame(buf: MeshBuffers, uv: FaceUV, wx: number, wy: number, wz: number) {
-  const t = 0.125
-  // 4 vertical posts
-  emitUniformBox(buf, uv, false, wx, wy, wz, 0, 0, 0, t, 1, t)
-  emitUniformBox(buf, uv, false, wx, wy, wz, 1 - t, 0, 0, 1, 1, t)
-  emitUniformBox(buf, uv, false, wx, wy, wz, 0, 0, 1 - t, t, 1, 1)
-  emitUniformBox(buf, uv, false, wx, wy, wz, 1 - t, 0, 1 - t, 1, 1, 1)
-  // 4 bottom rails
-  emitUniformBox(buf, uv, false, wx, wy, wz, t, 0, 0, 1 - t, t, t)
-  emitUniformBox(buf, uv, false, wx, wy, wz, t, 0, 1 - t, 1 - t, t, 1)
-  emitUniformBox(buf, uv, false, wx, wy, wz, 0, 0, t, t, t, 1 - t)
-  emitUniformBox(buf, uv, false, wx, wy, wz, 1 - t, 0, t, 1, t, 1 - t)
-  // 4 top rails
-  emitUniformBox(buf, uv, false, wx, wy, wz, t, 1 - t, 0, 1 - t, 1, t)
-  emitUniformBox(buf, uv, false, wx, wy, wz, t, 1 - t, 1 - t, 1 - t, 1, 1)
-  emitUniformBox(buf, uv, false, wx, wy, wz, 0, 1 - t, t, t, 1, 1 - t)
-  emitUniformBox(buf, uv, false, wx, wy, wz, 1 - t, 1 - t, t, 1, 1, 1 - t)
-}
-
-/**
  * Emits a GT5u pipe / cable / LogisticsPipe using the EXACT 6-bit ForgeDirection connection bitmask!
  * bit 0=-Y, 1=+Y, 2=-Z(N), 3=+Z(S), 4=-X(W), 5=+X(E)
  * Side walls ALWAYS use clean solid metallic pipe texture (never black holes on perpendicular faces!).
@@ -846,8 +824,8 @@ export function buildSubChunkGeometry(
           }
 
           if (tv.type === "gt_frame") {
-            const uv = atlas.getTintedMetalUv(tv.color || "#94a3b8")
-            emitHollowFrame(opBuf, uv, wx, wy, wz)
+            const uv = atlas.getGtFrameUv(tv.color || "#94a3b8")
+            emitCulledCube(cutBuf, [uv, uv, uv, uv, uv, uv], "cutout", false, selfId, x, y, z, wx, wy, wz)
             continue
           }
 
@@ -984,7 +962,7 @@ export function buildSubChunkGeometry(
             }
 
             case "frame":
-              emitHollowFrame(buf, app.faces[4], wx, wy, wz)
+              emitCulledCube(cutBuf, app.faces, "cutout", false, selfId, x, y, z, wx, wy, wz)
               break
 
             case "pipe": {
