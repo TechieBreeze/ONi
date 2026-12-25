@@ -1,0 +1,37 @@
+name: Build ONi World Sync (GTNH 2.9.3 Server Mod)
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "mcmod/**"
+      - ".github/workflows/build-mcmod.yml"
+
+jobs:
+  build-mcmod:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Grant execute permission for gradlew
+        run: chmod +x mcmod/gradlew
+
+      - name: Build oniworldsync JAR
+        working-directory: mcmod
+        run: ./gradlew build --no-daemon
+
+      - name: Upload oniworldsync JAR artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: oniworldsync-gtnh-2.9.3
+          path: |
+            mcmod/build/libs/*.jar
+            !mcmod/build/libs/*-dev.jar
+            !mcmod/build/libs/*-sources.jar
