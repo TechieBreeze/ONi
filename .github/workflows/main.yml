@@ -1,9 +1,11 @@
-name: CI
+name: CI Build Check
 
 on:
   push:
     branches:
       - main
+      - feat/gtnh-2.9.3-compat
+  pull_request:
 
 jobs:
   build:
@@ -11,35 +13,21 @@ jobs:
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@v2
+        uses: actions/checkout@v4
 
       - name: Setup Node.js
-        uses: actions/setup-node@v2
+        uses: actions/setup-node@v4
         with:
-          node-version: '20.18.0'
+          node-version: "24"
 
-      - name: Install backend dependencies
-        run: npm install
+      - name: Build @oni/interface
+        working-directory: interface
+        run: npm install && npm run build
+
+      - name: Build backend
         working-directory: backend
+        run: npm install && npm run build
 
-      - name: Build backend project
-        run: npm run build
-        working-directory: backend
-
-      - name: Install frontend dependencies
-        run: npm install
+      - name: Build frontend
         working-directory: frontend
-
-      - name: Build frontend project
-        run: npm run build
-        working-directory: frontend
-
-      - name: Push changes
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          git config --local user.name "github-actions"
-          git config --local user.email "github-actions@github.com"
-          git add .
-          git commit -m "自动构建" || echo "No changes to commit"
-          git push
+        run: npm install && npm run build

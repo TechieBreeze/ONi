@@ -3,6 +3,9 @@ name: Build ONi World Sync (GTNH 2.9.3 Server Mod)
 on:
   workflow_dispatch:
   push:
+    branches:
+      - main
+      - feat/gtnh-2.9.3-compat
     paths:
       - "mcmod/**"
       - ".github/workflows/build-mcmod.yml"
