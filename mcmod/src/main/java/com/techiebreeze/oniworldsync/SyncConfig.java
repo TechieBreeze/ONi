@@ -41,6 +41,8 @@ public class SyncConfig {
 
     public int playerScanRadiusChunks = 2;
     public int maxSubChunksPerPush = 16;
+    public boolean syncForceLoadedChunks = true;
+    public boolean syncSpawnFallback = true;
 
     public final List<Region> watchedRegions = new ArrayList<Region>();
 
@@ -84,7 +86,19 @@ public class SyncConfig {
             2,
             0,
             6,
-            "Chunk radius around each online player to scan (0 = only watchedRegions)"
+            "Chunk radius around each online player to scan (0 = only watchedRegions/forceLoaded)"
+        );
+        syncForceLoadedChunks = config.getBoolean(
+            "syncForceLoadedChunks",
+            "scope",
+            true,
+            "Automatically sync all Forge/ServerUtilities force-loaded chunks even when no players are online"
+        );
+        syncSpawnFallback = config.getBoolean(
+            "syncSpawnFallback",
+            "scope",
+            true,
+            "If no players/regions/force-loaded chunks are found, fall back to scanning Overworld spawn chunks"
         );
         maxSubChunksPerPush = config.getInt(
             "maxSubChunksPerPush",

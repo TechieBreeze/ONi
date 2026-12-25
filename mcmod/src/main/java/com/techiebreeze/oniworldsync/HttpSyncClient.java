@@ -1,5 +1,6 @@
 package com.techiebreeze.oniworldsync;
 
+import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
@@ -13,7 +14,9 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 
+import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
 
 /**
  * Bounded async HTTP/HTTPS pusher so network latency NEVER blocks the Minecraft server thread.
@@ -27,6 +30,12 @@ public class HttpSyncClient {
     public final AtomicLong totalFailed = new AtomicLong(0);
     public final AtomicInteger lastHttpCode = new AtomicInteger(0);
     public volatile String lastError = "";
+    public volatile String lastServerInstanceId = "";
+    private volatile Runnable onResyncRequested;
+
+    public void setOnResyncRequested(Runnable callback) {
+        this.onResyncRequested = callback;
+    }
 
     public HttpSyncClient(SyncConfig config) {
         this.config = config;
@@ -83,17 +92,24 @@ public class HttpSyncClient {
             int code = conn.getResponseCode();
             lastHttpCode.set(code);
             InputStream is = code >= 400 ? conn.getErrorStream() : conn.getInputStream();
+            String responseBody = "";
             if (is != null) {
+                ByteArrayOutputStream baos = new ByteArrayOutputStream();
                 byte[] buf = new byte[512];
-                while (is.read(buf) != -1) {
-                    // drain response body for connection reuse
+                int read;
+                while ((read = is.read(buf)) != -1) {
+                    if (baos.size() < 4096) {
+                        baos.write(buf, 0, read);
+                    }
                 }
                 is.close();
+                responseBody = new String(baos.toByteArray(), StandardCharsets.UTF_8);
             }
 
             if (code >= 200 && code < 300) {
                 totalSent.incrementAndGet();
                 lastError = "";
+                handleResponseHints(responseBody);
             } else {
                 totalFailed.incrementAndGet();
                 lastError = "HTTP " + code;
@@ -106,6 +122,29 @@ public class HttpSyncClient {
                 conn.disconnect();
             }
         }
+    }
+
+    private void handleResponseHints(String body) {
+        if (body == null || body.isEmpty()) return;
+        try {
+            JsonElement el = new JsonParser().parse(body);
+            if (!el.isJsonObject()) return;
+            JsonObject obj = el.getAsJsonObject();
+            boolean shouldResync = false;
+            if (obj.has("instanceId") && obj.get("instanceId").isJsonPrimitive()) {
+                String id = obj.get("instanceId").getAsString();
+                if (!lastServerInstanceId.isEmpty() && !lastServerInstanceId.equals(id)) {
+                    shouldResync = true;
+                }
+                lastServerInstanceId = id;
+            }
+            if (obj.has("needResync") && obj.get("needResync").isJsonPrimitive() && obj.get("needResync").getAsBoolean()) {
+                shouldResync = true;
+            }
+            if (shouldResync && onResyncRequested != null) {
+                onResyncRequested.run();
+            }
+        } catch (Throwable ignored) {}
     }
 
     public void shutdown() {

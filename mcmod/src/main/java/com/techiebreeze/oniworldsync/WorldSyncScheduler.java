@@ -12,15 +12,19 @@ import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.item.ItemStack;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.tileentity.TileEntity;
+import net.minecraft.util.ChunkCoordinates;
+import net.minecraft.world.ChunkCoordIntPair;
 import net.minecraft.world.WorldServer;
 import net.minecraft.world.chunk.Chunk;
 import net.minecraft.world.chunk.storage.ExtendedBlockStorage;
 
+import com.google.common.collect.ImmutableSetMultimap;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 
 import cpw.mods.fml.common.eventhandler.SubscribeEvent;
 import cpw.mods.fml.common.gameevent.TickEvent;
+import net.minecraftforge.common.ForgeChunkManager;
 
 /**
  * Lightweight main-thread sampler with hash-diff subchunk encoding and round-robin throttling.
@@ -32,16 +36,22 @@ public class WorldSyncScheduler {
 
     private long tickCounter = 0;
     private int chunkCursor = 0;
+    private volatile boolean pendingClearCache = false;
     private final Map<String, String> sentSubChunkHashes = new HashMap<String, String>();
 
     public WorldSyncScheduler(SyncConfig config, HttpSyncClient http) {
         this.config = config;
         this.http = http;
+        this.http.setOnResyncRequested(new Runnable() {
+            @Override
+            public void run() {
+                pendingClearCache = true;
+            }
+        });
     }
 
     public void clearCache() {
-        sentSubChunkHashes.clear();
-        chunkCursor = 0;
+        pendingClearCache = true;
     }
 
     public int getCachedSubChunkCount() {
@@ -56,6 +66,12 @@ public class WorldSyncScheduler {
         MinecraftServer server = MinecraftServer.getServer();
         if (server == null || !server.isServerRunning()) {
             return;
+        }
+
+        if (pendingClearCache) {
+            pendingClearCache = false;
+            sentSubChunkHashes.clear();
+            chunkCursor = 0;
         }
 
         tickCounter++;
@@ -200,6 +216,37 @@ public class WorldSyncScheduler {
                 for (int dx = -rad; dx <= rad; dx++) {
                     for (int dz = -rad; dz <= rad; dz++) {
                         addLoadedChunk(ws, p.dimension, pcx + dx, pcz + dz, seen, result);
+                    }
+                }
+            }
+        }
+
+        // 3. All Forge / ServerUtilities force-loaded chunks across all loaded dimensions
+        if (config.syncForceLoadedChunks && server.worldServers != null) {
+            for (WorldServer ws : server.worldServers) {
+                if (ws == null) continue;
+                try {
+                    ImmutableSetMultimap<ChunkCoordIntPair, ForgeChunkManager.Ticket> persistent = ws.getPersistentChunks();
+                    if (persistent != null && !persistent.isEmpty()) {
+                        int dim = ws.provider.dimensionId;
+                        for (ChunkCoordIntPair pair : persistent.keySet()) {
+                            addLoadedChunk(ws, dim, pair.chunkXPos, pair.chunkZPos, seen, result);
+                        }
+                    }
+                } catch (Throwable ignored) {}
+            }
+        }
+
+        // 4. Fallback to Overworld spawn area if nothing else is active
+        if (result.isEmpty() && config.syncSpawnFallback) {
+            WorldServer overworld = worldMap.get(0);
+            if (overworld != null) {
+                ChunkCoordinates sp = overworld.getSpawnPoint();
+                int scx = sp.posX >> 4;
+                int scz = sp.posZ >> 4;
+                for (int dx = -1; dx <= 1; dx++) {
+                    for (int dz = -1; dz <= 1; dz++) {
+                        addLoadedChunk(overworld, 0, scx + dx, scz + dz, seen, result);
                     }
                 }
             }

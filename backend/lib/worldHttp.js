@@ -1,5 +1,7 @@
+import crypto from "crypto";
 import Global from "./global/index.js";
 import { loggerServer as logger } from "./logger.js";
+const SERVER_INSTANCE_ID = crypto.randomUUID();
 function extractToken(req) {
     const auth = req.headers.authorization;
     if (typeof auth === "string" && auth.toLowerCase().startsWith("bearer ")) {
@@ -58,7 +60,13 @@ export function registerWorldHttpRoutes(app, config) {
             tps: typeof body.tps === "number" ? body.tps : undefined,
             updatedAt: typeof body.updatedAt === "number" ? body.updatedAt : Date.now(),
         }, true);
-        res.json({ ok: true, ...stats, serverTime: Date.now() });
+        res.json({
+            ok: true,
+            ...stats,
+            instanceId: SERVER_INSTANCE_ID,
+            needResync: Global.world.subChunks.size === 0,
+            serverTime: Date.now()
+        });
     });
     // 2. Fetch current 3D snapshot (optional ?dim=0)
     app.get("/api/world/snapshot", (req, res) => {

@@ -1,8 +1,11 @@
 import express from "express"
+import crypto from "crypto"
 import Global from "./global/index.js"
 import { Config } from "./interface.js"
 import { loggerServer as logger } from "./logger.js"
 import { worldModel } from "@oni/interface"
+
+const SERVER_INSTANCE_ID = crypto.randomUUID()
 
 function extractToken(req: express.Request): string | null {
     const auth = req.headers.authorization
@@ -63,7 +66,13 @@ export function registerWorldHttpRoutes(app: express.Express, config: Config): v
             updatedAt: typeof body.updatedAt === "number" ? body.updatedAt : Date.now(),
         }, true)
 
-        res.json({ ok: true, ...stats, serverTime: Date.now() })
+        res.json({
+            ok: true,
+            ...stats,
+            instanceId: SERVER_INSTANCE_ID,
+            needResync: Global.world.subChunks.size === 0,
+            serverTime: Date.now()
+        })
     })
 
     // 2. Fetch current 3D snapshot (optional ?dim=0)
