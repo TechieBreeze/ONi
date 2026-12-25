@@ -102,11 +102,55 @@ async function readCommitInfo(repoRoot, ref) {
         message: msgParts.join("|") || "",
     };
 }
-async function checkUpdates() {
+const DEFAULT_GITHUB_MIRRORS = [
+    "https://gh-proxy.com/",
+    "https://hk.gh-proxy.org/",
+];
+async function buildFetchCandidates(repoRoot, config) {
+    const rawOrigin = await git(repoRoot, ["remote", "get-url", "origin"]);
+    const candidates = [];
+    const isGitHubHttps = rawOrigin.startsWith("https://github.com/");
+    if (config.git_mirror_prefix && isGitHubHttps) {
+        const p = config.git_mirror_prefix.trim().replace(/\/+$/, "") + "/";
+        candidates.push({ label: `mirror(${p})`, url: p + rawOrigin });
+    }
+    candidates.push({ label: "origin", url: rawOrigin });
+    if (isGitHubHttps) {
+        for (const m of DEFAULT_GITHUB_MIRRORS) {
+            const url = m + rawOrigin;
+            if (!candidates.some(c => c.url === url)) {
+                candidates.push({ label: `fallback(${m})`, url });
+            }
+        }
+    }
+    return candidates;
+}
+async function fetchOriginWithFallback(repoRoot, branch, config, timeoutPerTryMs = 15000, logFn) {
+    const candidates = await buildFetchCandidates(repoRoot, config);
+    const refspec = `refs/heads/${branch}:refs/remotes/origin/${branch}`;
+    let lastErr = null;
+    for (const c of candidates) {
+        try {
+            if (logFn)
+                logFn(`尝试从 ${c.label} 拉取 ${branch}...`);
+            await git(repoRoot, ["-c", "http.version=HTTP/1.1", "fetch", c.url, refspec, "--quiet"], timeoutPerTryMs);
+            if (logFn)
+                logFn(`拉取成功 (${c.label})`);
+            return c.label;
+        }
+        catch (err) {
+            lastErr = err;
+            if (logFn)
+                logFn(`${c.label} 拉取失败，尝试下一个源: ${err?.message || err}`);
+        }
+    }
+    throw lastErr || new Error("All git fetch sources failed");
+}
+async function checkUpdates(config) {
     const repoRoot = resolveRepoRoot();
     const branch = (await git(repoRoot, ["rev-parse", "--abbrev-ref", "HEAD"])) || "main";
     const current = await readCommitInfo(repoRoot, "HEAD");
-    await git(repoRoot, ["fetch", "origin", branch, "--quiet"], 60000);
+    await fetchOriginWithFallback(repoRoot, branch, config, 12000);
     const remoteRef = `origin/${branch}`;
     const remote = await readCommitInfo(repoRoot, remoteRef);
     const behindStr = await git(repoRoot, ["rev-list", "--count", `HEAD..${remoteRef}`]);
@@ -134,7 +178,7 @@ async function checkUpdates() {
         changelog,
     };
 }
-async function executeSelfUpdate(options) {
+async function executeSelfUpdate(config, options) {
     const repoRoot = resolveRepoRoot();
     status.state = "running";
     status.step = "准备更新与备份运行配置";
@@ -163,8 +207,7 @@ async function executeSelfUpdate(options) {
         const branch = (await git(repoRoot, ["rev-parse", "--abbrev-ref", "HEAD"])) || "main";
         const remoteRef = `origin/${branch}`;
         status.step = "拉取远程仓库最新提交";
-        appendLog(`正在 fetch origin/${branch} ...`);
-        await git(repoRoot, ["fetch", "origin", branch], 90000);
+        await fetchOriginWithFallback(repoRoot, branch, config, 30000, appendLog);
         const oldSha = await git(repoRoot, ["rev-parse", "HEAD"]);
         const newSha = await git(repoRoot, ["rev-parse", remoteRef]);
         status.targetSha = newSha.slice(0, 7);
@@ -258,14 +301,14 @@ async function executeSelfUpdate(options) {
         logger.error("Self-update failed:", err);
     }
 }
-export function registerUpdateHttpRoutes(app, _config) {
+export function registerUpdateHttpRoutes(app, config) {
     app.get("/api/system/update/check", async (req, res) => {
         if (!isAuthorizedUser(req)) {
             res.status(401).json({ ok: false, error: "Unauthorized" });
             return;
         }
         try {
-            const info = await checkUpdates();
+            const info = await checkUpdates(config);
             res.json({
                 ok: true,
                 ...info,
@@ -295,7 +338,7 @@ export function registerUpdateHttpRoutes(app, _config) {
         }
         const forceRebuild = Boolean(req.body?.forceRebuild);
         const keepRuntimeData = req.body?.keepRuntimeData !== false;
-        void executeSelfUpdate({ forceRebuild, keepRuntimeData });
+        void executeSelfUpdate(config, { forceRebuild, keepRuntimeData });
         res.json({ ok: true, message: "已开始后台安全更新", status });
     });
 }

@@ -23,3 +23,6 @@ oc_poll_timeout_ms: 25000
 
 ## 3D 世界同步专用令牌（留空则直接复用 bot.json 中的 Bot Token）
 world_sync_token: ""
+
+## 可选 GitHub 加速前缀（国内服务器如腾讯云建议填 https://gh-proxy.com/ ，留空则直连并在失败时自动回退）
+git_mirror_prefix: ""

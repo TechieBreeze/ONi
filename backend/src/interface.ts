@@ -30,4 +30,5 @@ export interface Config {
     oc_poll_timeout_ms?: number
     frontend_dist_path?: string
     world_sync_token?: string
+    git_mirror_prefix?: string
 }

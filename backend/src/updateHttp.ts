@@ -132,12 +132,67 @@ async function readCommitInfo(repoRoot: string, ref: string): Promise<CommitInfo
     }
 }
 
-async function checkUpdates() {
+const DEFAULT_GITHUB_MIRRORS = [
+    "https://gh-proxy.com/",
+    "https://hk.gh-proxy.org/",
+]
+
+async function buildFetchCandidates(repoRoot: string, config: Config): Promise<Array<{ label: string; url: string }>> {
+    const rawOrigin = await git(repoRoot, ["remote", "get-url", "origin"])
+    const candidates: Array<{ label: string; url: string }> = []
+    const isGitHubHttps = rawOrigin.startsWith("https://github.com/")
+
+    if (config.git_mirror_prefix && isGitHubHttps) {
+        const p = config.git_mirror_prefix.trim().replace(/\/+$/, "") + "/"
+        candidates.push({ label: `mirror(${p})`, url: p + rawOrigin })
+    }
+
+    candidates.push({ label: "origin", url: rawOrigin })
+
+    if (isGitHubHttps) {
+        for (const m of DEFAULT_GITHUB_MIRRORS) {
+            const url = m + rawOrigin
+            if (!candidates.some(c => c.url === url)) {
+                candidates.push({ label: `fallback(${m})`, url })
+            }
+        }
+    }
+
+    return candidates
+}
+
+async function fetchOriginWithFallback(
+    repoRoot: string,
+    branch: string,
+    config: Config,
+    timeoutPerTryMs = 15_000,
+    logFn?: (line: string) => void
+): Promise<string> {
+    const candidates = await buildFetchCandidates(repoRoot, config)
+    const refspec = `refs/heads/${branch}:refs/remotes/origin/${branch}`
+    let lastErr: unknown = null
+
+    for (const c of candidates) {
+        try {
+            if (logFn) logFn(`尝试从 ${c.label} 拉取 ${branch}...`)
+            await git(repoRoot, ["-c", "http.version=HTTP/1.1", "fetch", c.url, refspec, "--quiet"], timeoutPerTryMs)
+            if (logFn) logFn(`拉取成功 (${c.label})`)
+            return c.label
+        } catch (err: any) {
+            lastErr = err
+            if (logFn) logFn(`${c.label} 拉取失败，尝试下一个源: ${err?.message || err}`)
+        }
+    }
+
+    throw lastErr || new Error("All git fetch sources failed")
+}
+
+async function checkUpdates(config: Config) {
     const repoRoot = resolveRepoRoot()
     const branch = (await git(repoRoot, ["rev-parse", "--abbrev-ref", "HEAD"])) || "main"
     const current = await readCommitInfo(repoRoot, "HEAD")
 
-    await git(repoRoot, ["fetch", "origin", branch, "--quiet"], 60_000)
+    await fetchOriginWithFallback(repoRoot, branch, config, 12_000)
 
     const remoteRef = `origin/${branch}`
     const remote = await readCommitInfo(repoRoot, remoteRef)
@@ -168,7 +223,7 @@ async function checkUpdates() {
     }
 }
 
-async function executeSelfUpdate(options: { forceRebuild?: boolean; keepRuntimeData?: boolean }) {
+async function executeSelfUpdate(config: Config, options: { forceRebuild?: boolean; keepRuntimeData?: boolean }) {
     const repoRoot = resolveRepoRoot()
     status.state = "running"
     status.step = "准备更新与备份运行配置"
@@ -202,8 +257,7 @@ async function executeSelfUpdate(options: { forceRebuild?: boolean; keepRuntimeD
         const remoteRef = `origin/${branch}`
 
         status.step = "拉取远程仓库最新提交"
-        appendLog(`正在 fetch origin/${branch} ...`)
-        await git(repoRoot, ["fetch", "origin", branch], 90_000)
+        await fetchOriginWithFallback(repoRoot, branch, config, 30_000, appendLog)
 
         const oldSha = await git(repoRoot, ["rev-parse", "HEAD"])
         const newSha = await git(repoRoot, ["rev-parse", remoteRef])
@@ -305,14 +359,14 @@ async function executeSelfUpdate(options: { forceRebuild?: boolean; keepRuntimeD
     }
 }
 
-export function registerUpdateHttpRoutes(app: express.Express, _config: Config): void {
+export function registerUpdateHttpRoutes(app: express.Express, config: Config): void {
     app.get("/api/system/update/check", async (req, res) => {
         if (!isAuthorizedUser(req)) {
             res.status(401).json({ ok: false, error: "Unauthorized" })
             return
         }
         try {
-            const info = await checkUpdates()
+            const info = await checkUpdates(config)
             res.json({
                 ok: true,
                 ...info,
@@ -344,7 +398,7 @@ export function registerUpdateHttpRoutes(app: express.Express, _config: Config):
 
         const forceRebuild = Boolean(req.body?.forceRebuild)
         const keepRuntimeData = req.body?.keepRuntimeData !== false
-        void executeSelfUpdate({ forceRebuild, keepRuntimeData })
+        void executeSelfUpdate(config, { forceRebuild, keepRuntimeData })
         res.json({ ok: true, message: "已开始后台安全更新", status })
     })
 }
