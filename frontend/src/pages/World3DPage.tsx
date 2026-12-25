@@ -104,6 +104,44 @@ export default function World3DPage() {
     [players, selectedDim]
   )
 
+  const sortedDimensions = useMemo(() => {
+    const chunkCounts = new Map<number, number>()
+    const machineCounts = new Map<number, number>()
+    const playerCounts = new Map<number, number>()
+    for (const sc of Object.values(subChunks)) {
+      chunkCounts.set(sc.dim, (chunkCounts.get(sc.dim) ?? 0) + 1)
+    }
+    for (const m of Object.values(machines)) {
+      machineCounts.set(m.dim, (machineCounts.get(m.dim) ?? 0) + 1)
+    }
+    for (const p of Object.values(players)) {
+      playerCounts.set(p.dim, (playerCounts.get(p.dim) ?? 0) + 1)
+    }
+    return [...dimensions]
+      .map((d) => ({
+        ...d,
+        chunks: chunkCounts.get(d.dim) ?? 0,
+        machines: machineCounts.get(d.dim) ?? 0,
+        players: playerCounts.get(d.dim) ?? 0,
+      }))
+      .sort((a, b) => {
+        const scoreA = a.players * 1000 + a.chunks * 10 + a.machines
+        const scoreB = b.players * 1000 + b.chunks * 10 + b.machines
+        if (scoreB !== scoreA) return scoreB - scoreA
+        return a.dim - b.dim
+      })
+  }, [dimensions, subChunks, machines, players])
+
+  // Auto-switch to an active dimension if current dimension has zero data while another has synced chunks/players
+  useEffect(() => {
+    if (dimChunkCount === 0 && dimPlayers.length === 0 && sortedDimensions.length > 0) {
+      const top = sortedDimensions[0]
+      if (top.dim !== selectedDim && (top.chunks > 0 || top.players > 0)) {
+        setSelectedDim(top.dim)
+      }
+    }
+  }, [dimChunkCount, dimPlayers.length, sortedDimensions, selectedDim, setSelectedDim])
+
   const selectedMachine = selectedMachineId ? machines[selectedMachineId] ?? null : null
 
   const handleCameraSwitch = (mode: CameraMode) => {
@@ -165,17 +203,21 @@ export default function World3DPage() {
             {sidebarOpen ? "◀ 隐藏列表" : "▶ 展开列表"}
           </button>
 
-          {dimensions.length > 0 && (
+          {sortedDimensions.length > 0 && (
             <select
               value={selectedDim}
               onChange={(e) => setSelectedDim(Number(e.target.value))}
-              className="rounded-lg bg-slate-800 border border-slate-700 px-2 py-1 text-slate-100 outline-none"
+              className="rounded-lg bg-slate-800 border border-slate-700 px-2 py-1 text-slate-100 outline-none max-w-56"
             >
-              {dimensions.map((d) => (
-                <option key={d.dim} value={d.dim}>
-                  {d.name} (DIM {d.dim})
-                </option>
-              ))}
+              {sortedDimensions.map((d) => {
+                const activeMark = d.chunks > 0 || d.players > 0 ? "★ " : ""
+                const stats = d.chunks > 0 || d.players > 0 ? ` [${d.chunks}块/${d.players}人]` : ""
+                return (
+                  <option key={d.dim} value={d.dim}>
+                    {activeMark}{d.name} (DIM {d.dim}){stats}
+                  </option>
+                )
+              })}
             </select>
           )}
 

@@ -350,8 +350,13 @@ let world = {
         };
     },
     applySync(payload, fromRealServer = true) {
-        if (fromRealServer && this.demoActive) {
-            this.stopDemo();
+        let clearedDemo = false;
+        if (fromRealServer) {
+            const hasDemoChunks = Array.from(this.subChunks.values()).some(sc => sc.hash.startsWith("demo-"));
+            if (this.demoActive || hasDemoChunks) {
+                this.clearAll(false);
+                clearedDemo = true;
+            }
         }
         const now = payload.updatedAt || Date.now();
         this.updatedAt = now;
@@ -430,12 +435,28 @@ let world = {
             }
             outDelta.players = payload.players;
         }
-        wsWebBroadcast(newServerToWebMessage("DataWorldUpdate", outDelta));
+        if (clearedDemo) {
+            wsWebBroadcast(newServerToWebMessage("DataWorldInit", this.getSnapshot()));
+        }
+        else {
+            wsWebBroadcast(newServerToWebMessage("DataWorldUpdate", outDelta));
+        }
         return {
             changedSubChunks: outDelta.subChunks?.length ?? 0,
             machines: outDelta.machines?.length ?? 0,
             players: outDelta.players?.length ?? 0,
         };
+    },
+    clearAll(broadcast = true) {
+        this.stopDemo();
+        this.dimensions.clear();
+        this.subChunks.clear();
+        this.machines.clear();
+        this.players.clear();
+        this.updatedAt = Date.now();
+        if (broadcast) {
+            wsWebBroadcast(newServerToWebMessage("DataWorldInit", this.getSnapshot()));
+        }
     },
     startDemo() {
         this.stopDemo();

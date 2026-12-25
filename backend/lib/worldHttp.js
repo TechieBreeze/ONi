@@ -77,9 +77,9 @@ export function registerWorldHttpRoutes(app, config) {
             return;
         }
         const action = req.body?.action || "start";
-        if (action === "stop") {
-            Global.world.stopDemo();
-            logger.info("Stopped 3D demo factory.");
+        if (action === "stop" || action === "clear") {
+            Global.world.clearAll(true);
+            logger.info("Cleared 3D world/demo scene.");
         }
         else {
             Global.world.startDemo();

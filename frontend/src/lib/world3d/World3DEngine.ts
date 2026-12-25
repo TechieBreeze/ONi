@@ -93,6 +93,7 @@ export class World3DEngine {
   private rafId = 0
   private lastFrameTime = performance.now()
   private hasAutoCentered = false
+  private lastCenteredDim: number | null = null
 
   constructor(container: HTMLElement, callbacks: World3DCallbacks) {
     this.container = container
@@ -254,6 +255,13 @@ export class World3DEngine {
   }
 
   public recenterOnWorld() {
+    if (this.playerEntries.size > 0) {
+      const first = this.playerEntries.values().next().value
+      if (first) {
+        this.focusPoint(first.targetPos.x, first.targetPos.y + 1, first.targetPos.z, 18)
+        return
+      }
+    }
     if (this.machineEntries.size > 0) {
       let sx = 0, sy = 0, sz = 0
       for (const entry of this.machineEntries.values()) {
@@ -465,7 +473,14 @@ export class World3DEngine {
       }
     }
 
-    if (!this.hasAutoCentered && (this.chunkEntries.size > 0 || this.machineEntries.size > 0)) {
+    if (this.lastCenteredDim !== selectedDim) {
+      this.hasAutoCentered = false
+      this.lastCenteredDim = selectedDim
+    }
+    if (this.chunkEntries.size === 0 && this.machineEntries.size === 0 && this.playerEntries.size === 0) {
+      this.hasAutoCentered = false
+    }
+    if (!this.hasAutoCentered && (this.chunkEntries.size > 0 || this.machineEntries.size > 0 || this.playerEntries.size > 0)) {
       this.hasAutoCentered = true
       this.recenterOnWorld()
     }

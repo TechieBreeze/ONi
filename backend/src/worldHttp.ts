@@ -84,9 +84,9 @@ export function registerWorldHttpRoutes(app: express.Express, config: Config): v
             return
         }
         const action = req.body?.action || "start"
-        if (action === "stop") {
-            Global.world.stopDemo()
-            logger.info("Stopped 3D demo factory.")
+        if (action === "stop" || action === "clear") {
+            Global.world.clearAll(true)
+            logger.info("Cleared 3D world/demo scene.")
         } else {
             Global.world.startDemo()
             logger.info("Started 3D demo factory.")

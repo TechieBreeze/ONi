@@ -16,14 +16,14 @@
                 "type": "card",
                 "id": "user-info",
                 "config": {
-                    "title": "PotatoCraft GTNH"
+                    "title": "GTNH 2.9.3 Server"
                 }
             },
             {
                 "type": "card",
                 "id": "server-status",
                 "config": {
-                    "target": "gtnh.akyuu.cn"
+                    "target": "GTNH 2.9.3"
                 }
             }
         ]
@@ -68,14 +68,6 @@
                 "id": "indicator-bar",
                 "config": {
                     "uuid": "b6cdf1a8-39fd-49f2-b36c-5c464631097d",
-                    "unit": ""
-                }
-            },
-            {
-                "type": "card",
-                "id": "indicator-bar",
-                "config": {
-                    "uuid": "b27f2cb4-9964-414c-9939-6c5ee58d4fb9",
                     "unit": ""
                 }
             }
