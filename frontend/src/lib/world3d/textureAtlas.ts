@@ -16,6 +16,8 @@ export interface AtlasBlockDef {
   transparent?: boolean
   cutout?: boolean
   emissive?: boolean
+  renderType?: number
+  bounds?: [number, number, number, number, number, number]
 }
 
 export interface RemoteAtlasMap {
@@ -73,6 +75,8 @@ export interface ResolvedBlockAppearance {
   emissive: boolean
   /** True ONLY when block is a full opaque 1x1x1 cube for face culling & AO */
   occludes: boolean
+  /** Optional exact client-dumped bounding box [minX, minY, minZ, maxX, maxY, maxZ] */
+  customBounds?: [number, number, number, number, number, number]
 }
 
 const TILE_SIZE = 16
@@ -588,6 +592,68 @@ export class TextureAtlasManager {
   }
 
   /**
+   * Resolves a single GT5u texture layer string emitted by TileVisualInspector:
+   * - "i:<domain>:<path>[#<rrggbb>][!]" (icon directly in atlas)
+   * - "b:<modid:block:meta>[@side][#<rrggbb>]" (copied multiblock casing block!)
+   */
+  public resolveGtLayer(spec: string, faceIdx: number): { uv: FaceUV; glow: boolean } | null {
+    if (!spec || spec.length < 3) return null
+    let raw = spec
+    let glow = false
+    if (raw.endsWith("!")) {
+      glow = true
+      raw = raw.slice(0, -1)
+    }
+
+    let tintHex: string | undefined
+    const hashIdx = raw.lastIndexOf("#")
+    if (hashIdx > 1 && raw.length - hashIdx === 7) {
+      tintHex = raw.slice(hashIdx)
+      raw = raw.slice(0, hashIdx)
+    }
+    const tint = parseHexTint(tintHex)
+
+    if (raw.startsWith("i:")) {
+      const iconKey = raw.slice(2).toLowerCase()
+      const coord = this.remoteTileCoords.get(iconKey)
+      if (coord) {
+        return { uv: this.rectToUv(coord[0], coord[1], tint), glow }
+      }
+      // Try stripping _glow fallback if glow texture wasn't packed separately
+      if (iconKey.endsWith("_glow")) {
+        const baseCoord = this.remoteTileCoords.get(iconKey.slice(0, -5))
+        if (baseCoord) return { uv: this.rectToUv(baseCoord[0], baseCoord[1], tint), glow: true }
+      }
+      return null
+    }
+
+    if (raw.startsWith("b:")) {
+      let blockSpec = raw.slice(2)
+      let useFace = faceIdx
+      const atIdx = blockSpec.lastIndexOf("@")
+      if (atIdx > 0) {
+        const fd = Number(blockSpec.slice(atIdx + 1))
+        blockSpec = blockSpec.slice(0, atIdx)
+        // Map ForgeDirection (0=-Y,1=+Y,2=-Z,3=+Z,4=-X,5=+X) -> FACES index
+        const map = [1, 0, 5, 4, 3, 2]
+        if (fd >= 0 && fd < 6) useFace = map[fd]
+      }
+      const app = this.resolveBlock(blockSpec)
+      if (!app) return null
+      const fuv = app.faces[useFace] || app.faces[4]
+      if (!tintHex) return { uv: fuv, glow: glow || app.emissive }
+      return {
+        uv: {
+          ...fuv,
+          tint: [fuv.tint[0] * tint[0], fuv.tint[1] * tint[1], fuv.tint[2] * tint[2]],
+        },
+        glow: glow || app.emissive,
+      }
+    }
+
+    return null
+  }
+  /**
    * Returns a metallic tinted UV (for GT pipes/cables/frames and EnderIO conduit strands).
    */
   public getTintedMetalUv(hex?: string): FaceUV {
@@ -791,19 +857,41 @@ export class TextureAtlasManager {
       const north = pickFace("north", ["side"], baseTint)
 
       if (top && bottom && east && west && south && north) {
+        let finalShape = shape
+        // Respect Minecraft's exact renderType from client dump when block wasn't specially classified
+        if (finalShape === "cube" && typeof remoteDef.renderType === "number") {
+          if (remoteDef.renderType === 1 || remoteDef.renderType === 6) finalShape = "cross"
+          else if (remoteDef.renderType === 2) finalShape = "torch"
+          else if (remoteDef.renderType === 10) finalShape = "stair"
+          else if (remoteDef.renderType === 11) finalShape = "fence"
+          else if (remoteDef.renderType === 18) finalShape = "pane"
+          else if (remoteDef.renderType === 20) finalShape = "vine"
+        }
+        const hasCustomBounds =
+          finalShape === "cube" &&
+          Array.isArray(remoteDef.bounds) &&
+          remoteDef.bounds.length === 6 &&
+          (remoteDef.bounds[0] > 0.001 ||
+            remoteDef.bounds[1] > 0.001 ||
+            remoteDef.bounds[2] > 0.001 ||
+            remoteDef.bounds[3] < 0.999 ||
+            remoteDef.bounds[4] < 0.999 ||
+            remoteDef.bounds[5] < 0.999)
+
         let layer: "opaque" | "cutout" | "transparent" = remoteDef.transparent
           ? "transparent"
-          : remoteDef.cutout || shape === "cross" || shape === "vine" || shape === "ladder"
+          : remoteDef.cutout || finalShape === "cross" || finalShape === "vine" || finalShape === "ladder"
           ? "cutout"
           : "opaque"
-        if (shape === "torch" && remoteDef.cutout) layer = "cutout"
+        if (finalShape === "torch" && remoteDef.cutout) layer = "cutout"
         const res: ResolvedBlockAppearance = {
           faces: [top, bottom, east, west, south, north],
           layer,
-          shape,
+          shape: finalShape,
           meta,
           emissive: Boolean(remoteDef.emissive),
-          occludes: shape === "cube" && layer === "opaque",
+          occludes: finalShape === "cube" && !hasCustomBounds && layer === "opaque",
+          customBounds: hasCustomBounds ? remoteDef.bounds : undefined,
         }
         this.resolvedCache.set(blockId, res)
         return res

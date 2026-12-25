@@ -253,10 +253,11 @@ function emitFaceDecal(
   emissive: boolean,
   wx: number,
   wy: number,
-  wz: number
+  wz: number,
+  offset = 0.004
 ) {
   const face = FACES[faceIdx]
-  const eps = 0.005
+  const eps = offset
   const vStart = buf.pos.length / 3
   const shade = emissive ? 1.18 : face.shade
   const r = Math.min(1.25, uv.tint[0] * shade)
@@ -604,12 +605,55 @@ export function buildSubChunkGeometry(
         const tv = teMap.get(vIdx)
         if (tv) {
           if (tv.type === "gt_machine") {
-            const hullFaces = atlas.getGtTierHull(tv.tier ?? 1, tv.color)
-            emitCulledCube(opBuf, hullFaces, "opaque", false, selfId, x, y, z, wx, wy, wz)
-            const ovUv = atlas.getGtOverlayUv(tv.overlay, Boolean(tv.active))
-            if (ovUv) {
-              const fIdx = FORGE_DIR_TO_FACE[Math.max(0, Math.min(5, tv.facing ?? 3))]
-              emitFaceDecal(cutBuf, fIdx, ovUv, Boolean(tv.active), wx, wy, wz)
+            const fallbackHull = atlas.getGtTierHull(tv.tier ?? 1, tv.color)
+            if (tv.sides && tv.sides.length === 6) {
+              // Real 6-face stacked textures directly from GT5u BaseMetaTileEntity.getTexture(block, side)!
+              // Captures exact facing, formed multiblock hatch casings, active overlays, and covers!
+              const baseFaces: [FaceUV, FaceUV, FaceUV, FaceUV, FaceUV, FaceUV] = [
+                fallbackHull[0], fallbackHull[1], fallbackHull[2],
+                fallbackHull[3], fallbackHull[4], fallbackHull[5],
+              ]
+              const overlaysPerFace: Array<Array<{ uv: FaceUV; glow: boolean }>> = [[], [], [], [], [], []]
+
+              for (let f = 0; f < 6; f++) {
+                // FORGE_DIR_TO_FACE is its own inverse: FACES index f -> ForgeDirection ordinal
+                const forgeDir = FORGE_DIR_TO_FACE[f]
+                const rawLayers = tv.sides[forgeDir] || []
+                let hasBase = false
+                for (let li = 0; li < rawLayers.length; li++) {
+                  const resolved = atlas.resolveGtLayer(rawLayers[li], f)
+                  if (!resolved) continue
+                  if (!hasBase) {
+                    baseFaces[f] = resolved.uv
+                    hasBase = true
+                  } else {
+                    overlaysPerFace[f].push(resolved)
+                  }
+                }
+              }
+
+              emitCulledCube(opBuf, baseFaces, "opaque", false, selfId, x, y, z, wx, wy, wz)
+
+              for (let f = 0; f < 6; f++) {
+                const ovs = overlaysPerFace[f]
+                if (ovs.length === 0) continue
+                const face = FACES[f]
+                const neighbor = getBlockAtLocal(x + face.dir[0], y + face.dir[1], z + face.dir[2])
+                const neighborOccludes = neighbor.tv
+                  ? neighbor.tv.type === "gt_machine" || (neighbor.tv.type === "eio_conduit" && Boolean(neighbor.tv.facade))
+                  : Boolean(neighbor.app && neighbor.app.occludes)
+                if (neighborOccludes) continue
+                for (let oi = 0; oi < ovs.length; oi++) {
+                  emitFaceDecal(cutBuf, f, ovs[oi].uv, ovs[oi].glow, wx, wy, wz, 0.004 + oi * 0.003)
+                }
+              }
+            } else {
+              emitCulledCube(opBuf, fallbackHull, "opaque", false, selfId, x, y, z, wx, wy, wz)
+              const ovUv = atlas.getGtOverlayUv(tv.overlay, Boolean(tv.active))
+              if (ovUv) {
+                const fIdx = FORGE_DIR_TO_FACE[Math.max(0, Math.min(5, tv.facing ?? 3))]
+                emitFaceDecal(cutBuf, fIdx, ovUv, Boolean(tv.active), wx, wy, wz, 0.005)
+              }
             }
             continue
           }
@@ -760,8 +804,13 @@ export function buildSubChunkGeometry(
           continue
         }
 
-        // --- 3. STANDARD FULL 1x1x1 CUBE ---
-        emitCulledCube(buf, app.faces, app.layer, app.emissive, selfId, x, y, z, wx, wy, wz)
+        // --- 3. STANDARD FULL 1x1x1 CUBE (or client-dumped custom bounding box) ---
+        if (app.customBounds) {
+          const [bx0, by0, bz0, bx1, by1, bz1] = app.customBounds
+          emitSubBoxFaces(buf, app.faces, app.emissive, wx, wy, wz, bx0, by0, bz0, bx1, by1, bz1)
+        } else {
+          emitCulledCube(buf, app.faces, app.layer, app.emissive, selfId, x, y, z, wx, wy, wz)
+        }
       }
     }
   }

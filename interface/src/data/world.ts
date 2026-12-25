@@ -21,8 +21,15 @@ export interface WorldTileVisual {
     /** ForgeDirection ordinal: 0=-Y, 1=+Y, 2=-Z(N), 3=+Z(S), 4=-X(W), 5=+X(E) */
     facing?: number
     active?: boolean
-    /** GT front overlay identifier */
+    /** GT front overlay identifier (fallback when sides is absent) */
     overlay?: string
+    /**
+     * Exact 6-face stacked texture layers from GT5u BaseMetaTileEntity.getTexture(block, side).
+     * Indexed by ForgeDirection ordinal: [0=-Y, 1=+Y, 2=-Z(N), 3=+Z(S), 4=-X(W), 5=+X(E)].
+     * Each entry is "i:<domain>:<path>[#<rrggbb>][!]" (icon + optional tint + optional glow)
+     * or "b:<modid:block:meta>[@side][#<rrggbb>]" (copied multiblock casing block).
+     */
+    sides?: string[][]
     /** 6-bit ForgeDirection real pipe connection bitmask */
     connMask?: number
     /** Pipe/wire diameter 0.15..0.88 */

@@ -1171,20 +1171,22 @@ function parseArgs(argv) {
   const args = {
     client: "",
     vanilla: "",
+    dump: "",
     out: path.resolve(process.cwd(), "backend/data/world"),
     snapshot: "",
     token: "",
-    maxTiles: 2600,
+    maxTiles: 4500,
     includeResourcePacks: false,
   }
   for (let i = 2; i < argv.length; i++) {
     const a = argv[i]
     if (a === "--client" && argv[i + 1]) args.client = argv[++i]
     else if (a === "--vanilla" && argv[i + 1]) args.vanilla = argv[++i]
+    else if (a === "--dump" && argv[i + 1]) args.dump = path.resolve(argv[++i])
     else if (a === "--out" && argv[i + 1]) args.out = path.resolve(argv[++i])
     else if (a === "--snapshot" && argv[i + 1]) args.snapshot = argv[++i]
     else if (a === "--token" && argv[i + 1]) args.token = argv[++i]
-    else if (a === "--max-tiles" && argv[i + 1]) args.maxTiles = Number(argv[++i]) || 2600
+    else if (a === "--max-tiles" && argv[i + 1]) args.maxTiles = Number(argv[++i]) || 4500
     else if (a === "--resourcepacks") args.includeResourcePacks = true
   }
   return args
@@ -1254,10 +1256,13 @@ async function main() {
       const key = `${domain}:${rel}`
 
       if (domain === "gregtech" && rel.startsWith("iconsets/")) {
-        const keepIconset =
-          /^(iconsets\/(machine_|overlay_|coke_oven|block_plascrete|block_reinforced|metallic\/ore$|dull\/ore$|shiny\/ore$|gem|lapis|quartz))/i.test(rel) ||
-          /casing|coil|granite|marble|basalt|concrete/i.test(rel)
-        if (!keepIconset) continue
+        // Keep ALL GT5u iconsets (machines, hulls, overlays, hatches, covers, casings, coils, stones)
+        // Skip only massive per-material item/ore sub-folders except key ore/block textures
+        const isMaterialSubfolder = rel.split("/").length > 2
+        if (isMaterialSubfolder) {
+          const keepSub = /^(iconsets\/(metallic|dull|shiny)\/ore$)/i.test(rel)
+          if (!keepSub) continue
+        }
       }
 
       if (texIndex.has(key) && item.kind !== "rp") continue
@@ -1286,10 +1291,21 @@ async function main() {
     process.exit(1)
   }
 
-  // Build vanilla rules FIRST, then modded rules (NEVER letting modded/auto rules overwrite vanilla!)
+  // Build vanilla rules FIRST, then modded rules, then optional 100% ground-truth client `/onidumpatlas` dump!
   const vanillaRules = buildVanillaBlockRules()
   const moddedRules = buildModdedBlockRules(texIndex, vanillaRules, snapshotBlocks)
-  const rawBlocks = { ...moddedRules, ...vanillaRules }
+  let dumpRules = {}
+  if (args.dump && fs.existsSync(args.dump)) {
+    try {
+      const dumped = JSON.parse(fs.readFileSync(args.dump, "utf8"))
+      dumpRules = dumped.blocks || dumped || {}
+      console.log(`[Atlas] Loaded ${Object.keys(dumpRules).length} exact 6-face block entries from client dump: ${args.dump}`)
+    } catch (err) {
+      console.warn(`[Atlas] Warning: failed to parse --dump (${err.message})`)
+    }
+  }
+  // Client dump is ground-truth from Minecraft's own Block.getIcon(side, meta); vanilla/modded rules fill any gaps
+  const rawBlocks = { ...moddedRules, ...vanillaRules, ...dumpRules }
 
   const usedTileKeys = new Set()
   const validBlocks = {}
@@ -1317,7 +1333,17 @@ async function main() {
     if (detectedTrans) cleaned.transparent = true
     else if (detectedCutout) cleaned.cutout = true
     if (def.emissive) cleaned.emissive = true
+    if (typeof def.renderType === "number" && def.renderType !== 0) cleaned.renderType = def.renderType
+    if (Array.isArray(def.bounds) && def.bounds.length === 6) cleaned.bounds = def.bounds
     validBlocks[blockId] = cleaned
+  }
+
+  // Always pack ALL GT5u / GTNH addon iconset textures so BaseMetaTileEntity.getTexture()
+  // resolves EVERY machine hull, overlay, hatch, bus, and cover dynamically!
+  for (const k of texIndex.keys()) {
+    if (k.includes(":iconsets/") && !k.includes("_glow") && usedTileKeys.size < args.maxTiles) {
+      usedTileKeys.add(k)
+    }
   }
 
   // Ensure GT ore stone-types, ALL GT tier hulls, and GT front overlays are always packed in atlas!

@@ -29,6 +29,15 @@ public class ONiWorldSyncMod {
 
     @Mod.EventHandler
     public void onPreInit(FMLPreInitializationEvent event) {
+        if (FMLCommonHandler.instance().getSide().isClient()) {
+            try {
+                Class<?> dumper = Class.forName("com.techiebreeze.oniworldsync.ClientAtlasDumper");
+                dumper.getMethod("register", java.io.File.class).invoke(null, event.getModConfigurationDirectory());
+                LOG.info("Registered client command /onidumpatlas for full 229-mod texture map export.");
+            } catch (Throwable t) {
+                LOG.warn("Could not register client /onidumpatlas command: {}", t.getMessage());
+            }
+        }
         config = new SyncConfig(event.getSuggestedConfigurationFile());
         httpClient = new HttpSyncClient(config);
         scheduler = new WorldSyncScheduler(config, httpClient);
