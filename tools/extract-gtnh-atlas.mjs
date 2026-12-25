@@ -593,23 +593,26 @@ function buildModdedBlockRules(texIndex, extraBlockIds) {
   }
 
   // --- GalacticraftCore (Moon / Mars / Space Base) ---
-  const gcDoms = ["galacticraftcore", "galacticraftmars", "galacticraftplanets"]
-  const moonTop = pick(gcDoms, [/moon.*top/i, /top$/i])
-  const moonMid = pick(gcDoms, [/moon.*middle/i, /middle$/i, /moon.*dirt/i])
-  const moonRock = pick(gcDoms, [/moon.*bottom/i, /bottom$/i, /moon.*rock/i, /moon.*stone/i])
-  const moonTurf = moonTop || moonMid || moonRock
+  const gcMoonDoms = ["galacticraftmoon"]
+  const gcCoreDoms = ["galacticraftcore", "galacticraftmoon", "galacticraftmars", "galacticraftplanets"]
+  const moonTop = pick(gcMoonDoms, [/^top$/i])
+  const moonTopSide = pick(gcMoonDoms, [/^top_side$/i]) || moonTop
+  const moonMid = pick(gcMoonDoms, [/^middle$/i])
+  const moonRock = pick(gcMoonDoms, [/^bottom$/i])
+  const moonBrick = pick(gcMoonDoms, [/^brick$/i])
   if (moonRock) {
     blocks["GalacticraftCore:tile.moonBlock:3"] = { all: moonMid || moonRock } // Moon Dirt
     blocks["GalacticraftCore:tile.moonBlock:4"] = { all: moonRock } // Moon Rock
-    blocks["GalacticraftCore:tile.moonBlock:5"] = { top: moonTurf, bottom: moonRock, side: moonMid || moonRock } // Moon Turf
-    blocks["GalacticraftCore:tile.moonBlock:0"] = { all: pick(gcDoms, [/orecopper/i]) || moonRock }
-    blocks["GalacticraftCore:tile.moonBlock:1"] = { all: pick(gcDoms, [/oretin/i]) || moonRock }
-    blocks["GalacticraftCore:tile.moonBlock:2"] = { all: pick(gcDoms, [/orecheese/i]) || moonRock }
+    blocks["GalacticraftCore:tile.moonBlock:5"] = { top: moonTop || moonRock, bottom: moonMid || moonRock, side: moonTopSide || moonMid || moonRock } // Moon Turf
+    blocks["GalacticraftCore:tile.moonBlock:0"] = { all: pick(gcMoonDoms, [/moonore_copper/i]) || moonRock }
+    blocks["GalacticraftCore:tile.moonBlock:1"] = { all: pick(gcMoonDoms, [/moonore_tin/i]) || moonRock }
+    blocks["GalacticraftCore:tile.moonBlock:2"] = { all: pick(gcMoonDoms, [/moonore_cheese/i]) || moonRock }
+    if (moonBrick) blocks["GalacticraftCore:tile.moonBlock:14"] = { all: moonBrick }
     blocks["GalacticraftCore:tile.moonBlock"] = { all: moonRock }
   }
-  const gcTinDeco = pick(gcDoms, [/deco_aluminium_4/i, /deco_aluminium/i])
+  const gcTinDeco = pick(gcCoreDoms, [/deco_aluminium_4/i, /deco_aluminium/i])
   if (gcTinDeco) blocks["GalacticraftCore:tile.gcBlockCore"] = { all: gcTinDeco }
-  const gcPad = pick(gcDoms, [/launch_pad/i, /landingpad/i])
+  const gcPad = pick(gcCoreDoms, [/launch_pad/i, /landingpad/i])
   if (gcPad) blocks["GalacticraftCore:tile.landingPadFull"] = { all: gcPad }
 
   // --- Et Futurum Requiem (Concrete, Deepslate, Tuff, Blackstone, Basalt) ---
@@ -639,6 +642,9 @@ function buildModdedBlockRules(texIndex, extraBlockIds) {
   if (efCobbledDeep) blocks["etfuturum:cobbled_deepslate"] = { all: efCobbledDeep }
   const efCopper = pick(efDoms, [/^copper_block$/i])
   if (efCopper) blocks["etfuturum:copper_block"] = { all: efCopper }
+  const efGrassPathTop = pick(efDoms, [/^grass_path_top$/i, /^dirt_path_top$/i])
+  const efGrassPathSide = pick(efDoms, [/^grass_path_side$/i, /^dirt_path_side$/i]) || efGrassPathTop
+  if (efGrassPathTop) blocks["etfuturum:grass_path"] = { top: efGrassPathTop, bottom: "minecraft:dirt", side: efGrassPathSide }
 
   // --- GregTech 5u (Casings, Coils, Machines, Stones, Concretes, Ores) ---
   const gtDoms = ["gregtech"]
@@ -752,6 +758,48 @@ function buildModdedBlockRules(texIndex, extraBlockIds) {
   if (bopFoliage) blocks["BiomesOPlenty:foliage"] = { all: bopFoliage, cutout: true, tint: "#6ab04c" }
   const bopIvy = pick(["biomesoplenty"], [/^ivy$/i])
   if (bopIvy) blocks["BiomesOPlenty:ivy"] = { all: bopIvy, cutout: true, tint: "#4f8f3b" }
+  const bopLeaves = pick(["biomesoplenty"], [/leaves_.*_fancy/i, /leaves_/i])
+  if (bopLeaves) {
+    blocks["BiomesOPlenty:leaves1"] = { all: bopLeaves, cutout: true, tint: "#5a9c42" }
+    blocks["BiomesOPlenty:leaves2"] = { all: bopLeaves, cutout: true, tint: "#5a9c42" }
+    blocks["BiomesOPlenty:leaves3"] = { all: bopLeaves, cutout: true, tint: "#5a9c42" }
+    blocks["BiomesOPlenty:leaves4"] = { all: bopLeaves, cutout: true, tint: "#5a9c42" }
+    blocks["BiomesOPlenty:colorizedLeaves1"] = { all: bopLeaves, cutout: true, tint: "#4d943a" }
+    blocks["BiomesOPlenty:colorizedLeaves2"] = { all: bopLeaves, cutout: true, tint: "#4d943a" }
+  }
+  const bopLog = pick(["biomesoplenty"], [/log_.*_side/i, /^log_/i])
+  const bopLogTop = pick(["biomesoplenty"], [/log_.*_heart/i, /log_.*_top/i]) || bopLog
+  if (bopLog) {
+    for (const n of ["logs1", "logs2", "logs3", "logs4"]) {
+      blocks[`BiomesOPlenty:${n}`] = { top: bopLogTop, bottom: bopLogTop, side: bopLog }
+    }
+  }
+  const bopFlower = pick(["biomesoplenty"], [/flower_/i, /clover/i, /daisy/i])
+  if (bopFlower) {
+    blocks["BiomesOPlenty:flowers"] = { all: bopFlower, cutout: true }
+    blocks["BiomesOPlenty:flowers2"] = { all: bopFlower, cutout: true }
+  }
+
+  // --- Tinkers' Construct, StorageDrawers, Forestry / ExtraBees, IronChest ---
+  const tcSeared = pick(["tinker"], [/smeltery\/searedbrick/i, /searedbrick/i, /searedstone/i])
+  if (tcSeared) blocks["TConstruct:SearedBrick"] = { all: tcSeared }
+  const sdFront = pick(["storagedrawers"], [/drawers_oak_front_1/i, /drawers_.*front/i])
+  const sdSide = pick(["storagedrawers"], [/drawers_oak_side/i, /drawers_.*side/i]) || sdFront
+  if (sdFront) {
+    for (const k of ["fullDrawers1", "fullDrawers2", "fullDrawers4", "halfDrawers2", "halfDrawers4", "fullCustom1", "fullCustom2", "fullCustom4"]) {
+      blocks[`StorageDrawers:${k}`] = { top: sdSide, bottom: sdSide, side: sdSide, front: sdFront }
+    }
+  }
+  const hiveSide = pick(["extrabees", "forestry"], [/hive.*side/i, /beehive/i, /apiary/i])
+  const hiveTop = pick(["extrabees", "forestry"], [/hive.*top/i, /apiary.*top/i]) || hiveSide
+  if (hiveSide) {
+    blocks["ExtraBees:hive"] = { top: hiveTop, bottom: hiveTop, side: hiveSide }
+    blocks["Forestry:beehives"] = { top: hiveTop, bottom: hiveTop, side: hiveSide }
+    blocks["Forestry:apiculture"] = { top: hiveTop, bottom: hiveTop, side: hiveSide }
+  }
+  if (texIndex.has("minecraft:iron_block")) {
+    blocks["IronChest:BlockIronChest"] = { all: "minecraft:iron_block" }
+  }
 
   // --- Auto-match any extra block IDs from live server snapshot or common mod textures ---
   for (const fullId of extraBlockIds) {
@@ -1063,10 +1111,10 @@ async function main() {
   // Also include extra textures (priority: minecraft, gregtech, galacticraftcore, etfuturum, chisel, appliedenergistics2, kekztech, biomesoplenty, enderio)
   // up to args.maxTiles so the frontend can fuzzy-resolve newly discovered blocks at runtime too!
   const PRIORITY_DOMAINS = [
-    "minecraft", "galacticraftcore", "galacticraftmars", "galacticraftplanets",
+    "minecraft", "galacticraftmoon", "galacticraftcore", "galacticraftmars", "galacticraftplanets",
     "gregtech", "etfuturum", "appliedenergistics2", "ae2fc", "chisel",
-    "kekztech", "enderio", "biomesoplenty", "railcraft", "thaumcraft",
-    "forestry", "tconstruct", "opencomputers", "twilightforest",
+    "kekztech", "enderio", "biomesoplenty", "tinker", "storagedrawers", "railcraft", "thaumcraft",
+    "forestry", "extrabees", "opencomputers", "twilightforest",
   ]
   const sortedExtraKeys = [...texIndex.keys()].sort((a, b) => {
     const da = a.slice(0, a.indexOf(":"))
