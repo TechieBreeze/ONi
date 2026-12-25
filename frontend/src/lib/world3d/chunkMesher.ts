@@ -1,6 +1,6 @@
 import * as THREE from "three"
 import type { worldModel } from "@oni/interface"
-import type { ResolvedBlockAppearance, TextureAtlasManager } from "./textureAtlas"
+import type { FaceUV, ResolvedBlockAppearance, TextureAtlasManager } from "./textureAtlas"
 
 interface FaceDef {
   dir: [number, number, number]
@@ -68,7 +68,19 @@ const FACES: FaceDef[] = [
   },
 ]
 
+// Maps ForgeDirection ordinal (0=-Y, 1=+Y, 2=-Z, 3=+Z, 4=-X, 5=+X) -> FACES index
+const FORGE_DIR_TO_FACE = [1, 0, 5, 4, 3, 2]
+
 const AO_CURVE = [0.52, 0.72, 0.87, 1.0]
+
+const EIO_CONDUIT_COLORS: Record<string, string> = {
+  power: "#f59e0b",    // Amber/Gold Energy Conduit
+  item: "#22c55e",     // Green Item Conduit
+  fluid: "#38bdf8",    // Cyan Pressurized Fluid Conduit
+  redstone: "#ef4444", // Red Insulated Redstone Conduit
+  me: "#a855f7",       // Purple AE2 ME Conduit
+  gas: "#eab308",      // Yellow Gas Conduit
+}
 
 export function decodeSubChunkRle(rle: number[]): Uint16Array {
   const out = new Uint16Array(4096)
@@ -87,6 +99,8 @@ export interface DecodedSubChunk {
   subChunk: worldModel.WorldSubChunk
   voxels: Uint16Array
   appearances: (ResolvedBlockAppearance | null)[]
+  teMap: Map<number, worldModel.WorldTileVisual>
+  atlas: TextureAtlasManager
   highestNonAirY: number
 }
 
@@ -98,6 +112,12 @@ export function decodeSubChunk(
   const appearances = subChunk.palette.map((id, idx) =>
     idx === 0 || id.startsWith("minecraft:air") ? null : atlas.resolveBlock(id)
   )
+  const teMap = new Map<number, worldModel.WorldTileVisual>()
+  if (subChunk.teVisuals) {
+    for (const tv of subChunk.teVisuals) {
+      teMap.set(tv.idx, tv)
+    }
+  }
   let highestNonAirY = -1
   for (let y = 15; y >= 0; y--) {
     const start = y * 256
@@ -109,7 +129,7 @@ export function decodeSubChunk(
     }
     if (highestNonAirY >= 0) break
   }
-  return { subChunk, voxels, appearances, highestNonAirY }
+  return { subChunk, voxels, appearances, teMap, atlas, highestNonAirY }
 }
 
 export interface BuiltSubChunkGeometry {
@@ -143,13 +163,10 @@ function finalizeGeometry(buf: MeshBuffers): THREE.BufferGeometry | null {
   return geo
 }
 
-/**
- * Emits an axis-aligned sub-box [x0..x1, y0..y1, z0..z1] inside a voxel at (wx, wy, wz)
- * with properly cropped UVs so slabs, stairs, pipes, fences, torches, and chests never distort!
- */
-function emitSubBox(
+function emitSubBoxFaces(
   buf: MeshBuffers,
-  app: ResolvedBlockAppearance,
+  faces: [FaceUV, FaceUV, FaceUV, FaceUV, FaceUV, FaceUV],
+  emissive: boolean,
   wx: number,
   wy: number,
   wz: number,
@@ -166,11 +183,10 @@ function emitSubBox(
 
   for (let f = 0; f < 6; f++) {
     const face = FACES[f]
-    const uv = app.faces[f]
+    const uv = faces[f]
     const vStart = buf.pos.length / 3
-    const shade = app.emissive ? Math.min(1.18, face.shade + 0.25) : face.shade
+    const shade = emissive ? Math.min(1.18, face.shade + 0.25) : face.shade
 
-    // Crop tile UV proportionally to sub-box dimensions
     const du = uv.u1 - uv.u0
     const dv = uv.v1 - uv.v0
     let su0 = uv.u0, su1 = uv.u1, sv0 = uv.v0, sv1 = uv.v1
@@ -213,9 +229,163 @@ function emitSubBox(
   }
 }
 
+function emitUniformBox(
+  buf: MeshBuffers,
+  uv: FaceUV,
+  emissive: boolean,
+  wx: number,
+  wy: number,
+  wz: number,
+  x0: number,
+  y0: number,
+  z0: number,
+  x1: number,
+  y1: number,
+  z1: number
+) {
+  emitSubBoxFaces(buf, [uv, uv, uv, uv, uv, uv], emissive, wx, wy, wz, x0, y0, z0, x1, y1, z1)
+}
+
+function emitFaceDecal(
+  buf: MeshBuffers,
+  faceIdx: number,
+  uv: FaceUV,
+  emissive: boolean,
+  wx: number,
+  wy: number,
+  wz: number
+) {
+  const face = FACES[faceIdx]
+  const eps = 0.005
+  const vStart = buf.pos.length / 3
+  const shade = emissive ? 1.18 : face.shade
+  const r = Math.min(1.25, uv.tint[0] * shade)
+  const g = Math.min(1.25, uv.tint[1] * shade)
+  const b = Math.min(1.25, uv.tint[2] * shade)
+  const cornerUvs: [number, number][] = [
+    [uv.u0, uv.v0],
+    [uv.u1, uv.v0],
+    [uv.u1, uv.v1],
+    [uv.u0, uv.v1],
+  ]
+  for (let c = 0; c < 4; c++) {
+    const k = face.corners[c]
+    buf.pos.push(
+      wx + k[0] + face.dir[0] * eps,
+      wy + k[1] + face.dir[1] * eps,
+      wz + k[2] + face.dir[2] * eps
+    )
+    buf.norm.push(face.dir[0], face.dir[1], face.dir[2])
+    buf.uv.push(cornerUvs[c][0], cornerUvs[c][1])
+    buf.col.push(r, g, b)
+  }
+  buf.idx.push(vStart, vStart + 1, vStart + 2, vStart, vStart + 2, vStart + 3)
+}
+
 /**
- * Emits a crossed-X billboard (2 diagonal double-sided quads) for tallgrass, flowers, crops, saplings.
+ * Emits a 12-edge hollow structural metal frame box (GT5u MTEFrame / gt.blockframes).
  */
+function emitHollowFrame(buf: MeshBuffers, uv: FaceUV, wx: number, wy: number, wz: number) {
+  const t = 0.125
+  // 4 vertical posts
+  emitUniformBox(buf, uv, false, wx, wy, wz, 0, 0, 0, t, 1, t)
+  emitUniformBox(buf, uv, false, wx, wy, wz, 1 - t, 0, 0, 1, 1, t)
+  emitUniformBox(buf, uv, false, wx, wy, wz, 0, 0, 1 - t, t, 1, 1)
+  emitUniformBox(buf, uv, false, wx, wy, wz, 1 - t, 0, 1 - t, 1, 1, 1)
+  // 4 bottom rails
+  emitUniformBox(buf, uv, false, wx, wy, wz, t, 0, 0, 1 - t, t, t)
+  emitUniformBox(buf, uv, false, wx, wy, wz, t, 0, 1 - t, 1 - t, t, 1)
+  emitUniformBox(buf, uv, false, wx, wy, wz, 0, 0, t, t, t, 1 - t)
+  emitUniformBox(buf, uv, false, wx, wy, wz, 1 - t, 0, t, 1, t, 1 - t)
+  // 4 top rails
+  emitUniformBox(buf, uv, false, wx, wy, wz, t, 1 - t, 0, 1 - t, 1, t)
+  emitUniformBox(buf, uv, false, wx, wy, wz, t, 1 - t, 1 - t, 1 - t, 1, 1)
+  emitUniformBox(buf, uv, false, wx, wy, wz, 0, 1 - t, t, t, 1, 1 - t)
+  emitUniformBox(buf, uv, false, wx, wy, wz, 1 - t, 1 - t, t, 1, 1, 1 - t)
+}
+
+/**
+ * Emits a GT5u pipe / cable using the EXACT 6-bit ForgeDirection connection bitmask from server!
+ * bit 0=-Y, 1=+Y, 2=-Z(N), 3=+Z(S), 4=-X(W), 5=+X(E)
+ */
+function emitPipeByMask(
+  buf: MeshBuffers,
+  uv: FaceUV,
+  wx: number,
+  wy: number,
+  wz: number,
+  connMask: number,
+  thickness: number
+) {
+  const half = Math.max(0.08, Math.min(0.44, thickness * 0.5))
+  const lo = 0.5 - half
+  const hi = 0.5 + half
+  emitUniformBox(buf, uv, false, wx, wy, wz, lo, lo, lo, hi, hi, hi)
+  if ((connMask & 1) !== 0) emitUniformBox(buf, uv, false, wx, wy, wz, lo, 0, lo, hi, lo, hi)     // -Y
+  if ((connMask & 2) !== 0) emitUniformBox(buf, uv, false, wx, wy, wz, lo, hi, lo, hi, 1, hi)     // +Y
+  if ((connMask & 4) !== 0) emitUniformBox(buf, uv, false, wx, wy, wz, lo, lo, 0, hi, hi, lo)     // -Z
+  if ((connMask & 8) !== 0) emitUniformBox(buf, uv, false, wx, wy, wz, lo, lo, hi, hi, hi, 1)     // +Z
+  if ((connMask & 16) !== 0) emitUniformBox(buf, uv, false, wx, wy, wz, 0, lo, lo, lo, hi, hi)    // -X
+  if ((connMask & 32) !== 0) emitUniformBox(buf, uv, false, wx, wy, wz, hi, lo, lo, 1, hi, hi)    // +X
+}
+
+/**
+ * Emits a real EnderIO Conduit Bundle with multi-strand colored conduits and dark-iron external connector plates!
+ */
+function emitEnderIoBundle(
+  buf: MeshBuffers,
+  atlas: TextureAtlasManager,
+  wx: number,
+  wy: number,
+  wz: number,
+  conduits: worldModel.WorldConduitStrand[]
+) {
+  const plateUv = atlas.getTintedMetalUv("#334155")
+  const list = conduits.length > 0 ? conduits : [{ kind: "item", conduitMask: 0, extMask: 0 }]
+
+  // Offsets so multiple conduits inside one bundle sit cleanly side-by-side
+  const offsets: [number, number][] =
+    list.length === 1
+      ? [[0, 0]]
+      : list.length === 2
+      ? [[-0.09, 0], [0.09, 0]]
+      : [[-0.09, -0.09], [0.09, -0.09], [-0.09, 0.09], [0.09, 0.09], [0, 0]]
+
+  let allExtMask = 0
+  const half = list.length > 1 ? 0.075 : 0.11
+
+  for (let i = 0; i < list.length; i++) {
+    const st = list[i]
+    const hex = EIO_CONDUIT_COLORS[st.kind] || "#94a3b8"
+    const uv = atlas.getTintedMetalUv(hex)
+    const [ox, oz] = offsets[i % offsets.length]
+    const cx = 0.5 + ox
+    const cy = 0.5 + (list.length > 2 ? (i % 2 === 0 ? -0.05 : 0.05) : 0)
+    const cz = 0.5 + oz
+    const mask = (st.conduitMask | st.extMask) & 0x3f
+    allExtMask |= st.extMask & 0x3f
+
+    emitUniformBox(buf, uv, false, wx, wy, wz, cx - half, cy - half, cz - half, cx + half, cy + half, cz + half)
+    if ((mask & 1) !== 0) emitUniformBox(buf, uv, false, wx, wy, wz, cx - half, 0, cz - half, cx + half, cy - half, cz + half)
+    if ((mask & 2) !== 0) emitUniformBox(buf, uv, false, wx, wy, wz, cx - half, cy + half, cz - half, cx + half, 1, cz + half)
+    if ((mask & 4) !== 0) emitUniformBox(buf, uv, false, wx, wy, wz, cx - half, cy - half, 0, cx + half, cy + half, cz - half)
+    if ((mask & 8) !== 0) emitUniformBox(buf, uv, false, wx, wy, wz, cx - half, cy - half, cz + half, cx + half, cy + half, 1)
+    if ((mask & 16) !== 0) emitUniformBox(buf, uv, false, wx, wy, wz, 0, cy - half, cz - half, cx - half, cy + half, cz + half)
+    if ((mask & 32) !== 0) emitUniformBox(buf, uv, false, wx, wy, wz, cx + half, cy - half, cz - half, 1, cy + half, cz + half)
+  }
+
+  // Render EnderIO signature dark-iron square connector plates on external connection faces
+  const pLo = 0.22
+  const pHi = 0.78
+  const pT = 0.075
+  if ((allExtMask & 1) !== 0) emitUniformBox(buf, plateUv, false, wx, wy, wz, pLo, 0, pLo, pHi, pT, pHi)
+  if ((allExtMask & 2) !== 0) emitUniformBox(buf, plateUv, false, wx, wy, wz, pLo, 1 - pT, pLo, pHi, 1, pHi)
+  if ((allExtMask & 4) !== 0) emitUniformBox(buf, plateUv, false, wx, wy, wz, pLo, pLo, 0, pHi, pHi, pT)
+  if ((allExtMask & 8) !== 0) emitUniformBox(buf, plateUv, false, wx, wy, wz, pLo, pLo, 1 - pT, pHi, pHi, 1)
+  if ((allExtMask & 16) !== 0) emitUniformBox(buf, plateUv, false, wx, wy, wz, 0, pLo, pLo, pT, pHi, pHi)
+  if ((allExtMask & 32) !== 0) emitUniformBox(buf, plateUv, false, wx, wy, wz, 1 - pT, pLo, pLo, 1, pHi, pHi)
+}
+
 function emitCrossBillboard(
   buf: MeshBuffers,
   app: ResolvedBlockAppearance,
@@ -230,18 +400,8 @@ function emitCrossBillboard(
   const b = Math.min(1.2, uv.tint[2] * shade)
 
   const quads: Array<[number, number, number][]> = [
-    [
-      [0.15, 0, 0.15],
-      [0.85, 0, 0.85],
-      [0.85, 0.95, 0.85],
-      [0.15, 0.95, 0.15],
-    ],
-    [
-      [0.15, 0, 0.85],
-      [0.85, 0, 0.15],
-      [0.85, 0.95, 0.15],
-      [0.15, 0.95, 0.85],
-    ],
+    [[0.15, 0, 0.15], [0.85, 0, 0.85], [0.85, 0.95, 0.85], [0.15, 0.95, 0.15]],
+    [[0.15, 0, 0.85], [0.85, 0, 0.15], [0.85, 0.95, 0.15], [0.15, 0.95, 0.85]],
   ]
   const uvs: [number, number][] = [
     [uv.u0, uv.v0],
@@ -264,14 +424,16 @@ function emitCrossBillboard(
 
 /**
  * Builds hidden-face-culled, UV-mapped, smooth-AO voxel geometry for one 16x16x16 subchunk,
- * supporting full cubes PLUS accurate non-full Minecraft/GTNH block shapes.
+ * supporting full cubes, 12 non-full Minecraft shapes, AND real server TileEntity visuals
+ * (GT5u tiered machines with directional front overlays, GT5u pipes/cables/frames with exact
+ * connections & material RGB, and EnderIO multi-strand conduit bundles + facades).
  */
 export function buildSubChunkGeometry(
   decoded: DecodedSubChunk,
   getNeighborSubChunk: (cx: number, cy: number, cz: number) => DecodedSubChunk | undefined,
   enableAO = true
 ): BuiltSubChunkGeometry {
-  const { subChunk, voxels, appearances } = decoded
+  const { subChunk, voxels, appearances, teMap, atlas } = decoded
   const { cx, cy, cz } = subChunk
 
   const neigh: (DecodedSubChunk | undefined)[] = new Array(27)
@@ -291,7 +453,7 @@ export function buildSubChunkGeometry(
     lx: number,
     ly: number,
     lz: number
-  ): { app: ResolvedBlockAppearance | null; id: string } => {
+  ): { app: ResolvedBlockAppearance | null; id: string; tv?: worldModel.WorldTileVisual } => {
     let sc: DecodedSubChunk | undefined
     let x = lx
     let y = ly
@@ -308,13 +470,20 @@ export function buildSubChunkGeometry(
       y = ((y % 16) + 16) % 16
       z = ((z % 16) + 16) % 16
     }
-    const pid = sc.voxels[y * 256 + z * 16 + x]
+    const vIdx = y * 256 + z * 16 + x
+    const pid = sc.voxels[vIdx]
     if (pid === 0) return { app: null, id: "" }
-    return { app: sc.appearances[pid] ?? null, id: sc.subChunk.palette[pid] || "" }
+    const tv = sc.teMap.get(vIdx)
+    return { app: sc.appearances[pid] ?? null, id: sc.subChunk.palette[pid] || "", tv }
   }
 
   const isOccluderAt = (lx: number, ly: number, lz: number): number => {
     const n = getBlockAtLocal(lx, ly, lz)
+    if (n.tv) {
+      if (n.tv.type === "gt_machine") return 1
+      if (n.tv.type === "eio_conduit" && n.tv.facade) return 1
+      return 0
+    }
     return n.app && n.app.occludes ? 1 : 0
   }
 
@@ -333,12 +502,94 @@ export function buildSubChunkGeometry(
   const baseZ = cz * 16
   let solidCount = 0
 
+  const emitCulledCube = (
+    buf: MeshBuffers,
+    faces: [FaceUV, FaceUV, FaceUV, FaceUV, FaceUV, FaceUV],
+    layer: "opaque" | "cutout" | "transparent",
+    emissive: boolean,
+    selfId: string,
+    x: number,
+    y: number,
+    z: number,
+    wx: number,
+    wy: number,
+    wz: number
+  ) => {
+    for (let f = 0; f < 6; f++) {
+      const face = FACES[f]
+      const nx = x + face.dir[0]
+      const ny = y + face.dir[1]
+      const nz = z + face.dir[2]
+
+      const neighbor = getBlockAtLocal(nx, ny, nz)
+      const neighborOccludes = neighbor.tv
+        ? neighbor.tv.type === "gt_machine" || (neighbor.tv.type === "eio_conduit" && Boolean(neighbor.tv.facade))
+        : Boolean(neighbor.app && neighbor.app.occludes)
+
+      if (neighborOccludes && layer !== "cutout") continue
+      if (layer === "transparent" && neighbor.app?.layer === "transparent" && neighbor.id === selfId) {
+        continue
+      }
+
+      const uv = faces[f]
+      const vStart = buf.pos.length / 3
+      const baseShade = emissive ? Math.min(1.18, face.shade + 0.25) : face.shade
+
+      const cornerUvs: [number, number][] = [
+        [uv.u0, uv.v0],
+        [uv.u1, uv.v0],
+        [uv.u1, uv.v1],
+        [uv.u0, uv.v1],
+      ]
+
+      const aoVals = [3, 3, 3, 3]
+      for (let c = 0; c < 4; c++) {
+        const corner = face.corners[c]
+        buf.pos.push(wx + corner[0], wy + corner[1], wz + corner[2])
+        buf.norm.push(face.dir[0], face.dir[1], face.dir[2])
+        buf.uv.push(cornerUvs[c][0], cornerUvs[c][1])
+
+        let aoMul = 1.0
+        if (enableAO && !emissive && layer === "opaque") {
+          const [su, sv] = face.cornerSigns[c]
+          const s1 = isOccluderAt(nx + face.uAxis[0] * su, ny + face.uAxis[1] * su, nz + face.uAxis[2] * su)
+          const s2 = isOccluderAt(nx + face.vAxis[0] * sv, ny + face.vAxis[1] * sv, nz + face.vAxis[2] * sv)
+          const cn =
+            s1 && s2
+              ? 1
+              : isOccluderAt(
+                  nx + face.uAxis[0] * su + face.vAxis[0] * sv,
+                  ny + face.uAxis[1] * su + face.vAxis[1] * sv,
+                  nz + face.uAxis[2] * su + face.vAxis[2] * sv
+                )
+          const level = s1 && s2 ? 0 : 3 - (s1 + s2 + cn)
+          aoVals[c] = level
+          aoMul = AO_CURVE[level]
+        }
+
+        const light = baseShade * aoMul
+        buf.col.push(
+          Math.min(1.25, uv.tint[0] * light),
+          Math.min(1.25, uv.tint[1] * light),
+          Math.min(1.25, uv.tint[2] * light)
+        )
+      }
+
+      if (aoVals[0] + aoVals[2] > aoVals[1] + aoVals[3]) {
+        buf.idx.push(vStart, vStart + 1, vStart + 2, vStart, vStart + 2, vStart + 3)
+      } else {
+        buf.idx.push(vStart + 1, vStart + 2, vStart + 3, vStart + 1, vStart + 3, vStart)
+      }
+    }
+  }
+
   for (let y = 0; y < 16; y++) {
     const yOff = y * 256
     for (let z = 0; z < 16; z++) {
       const yzOff = yOff + z * 16
       for (let x = 0; x < 16; x++) {
-        const pid = voxels[yzOff + x]
+        const vIdx = yzOff + x
+        const pid = voxels[vIdx]
         if (pid === 0) continue
         const app = appearances[pid]
         if (!app || app.shape === "invisible") continue
@@ -348,9 +599,51 @@ export function buildSubChunkGeometry(
         const wx = baseX + x
         const wy = baseY + y
         const wz = baseZ + z
+
+        // --- 1. EXACT SERVER TILE-ENTITY VISUALS (GT5u Machines / Pipes / Frames, EnderIO Conduits) ---
+        const tv = teMap.get(vIdx)
+        if (tv) {
+          if (tv.type === "gt_machine") {
+            const hullFaces = atlas.getGtTierHull(tv.tier ?? 1, tv.color)
+            emitCulledCube(opBuf, hullFaces, "opaque", false, selfId, x, y, z, wx, wy, wz)
+            const ovUv = atlas.getGtOverlayUv(tv.overlay, Boolean(tv.active))
+            if (ovUv) {
+              const fIdx = FORGE_DIR_TO_FACE[Math.max(0, Math.min(5, tv.facing ?? 3))]
+              emitFaceDecal(cutBuf, fIdx, ovUv, Boolean(tv.active), wx, wy, wz)
+            }
+            continue
+          }
+
+          if (tv.type === "gt_pipe") {
+            const hex = tv.insulated ? "#252932" : tv.color || "#94a3b8"
+            const uv = atlas.getTintedMetalUv(hex)
+            emitPipeByMask(opBuf, uv, wx, wy, wz, tv.connMask ?? 0, tv.thickness ?? 0.5)
+            continue
+          }
+
+          if (tv.type === "gt_frame") {
+            const uv = atlas.getTintedMetalUv(tv.color || "#94a3b8")
+            emitHollowFrame(opBuf, uv, wx, wy, wz)
+            continue
+          }
+
+          if (tv.type === "eio_conduit") {
+            if (tv.facade) {
+              const facApp = atlas.resolveBlock(tv.facade)
+              if (facApp && facApp.shape !== "invisible") {
+                const fBuf = facApp.layer === "opaque" ? opBuf : facApp.layer === "cutout" ? cutBuf : trBuf
+                emitCulledCube(fBuf, facApp.faces, facApp.layer, facApp.emissive, tv.facade, x, y, z, wx, wy, wz)
+                continue
+              }
+            }
+            emitEnderIoBundle(opBuf, atlas, wx, wy, wz, tv.conduits || [])
+            continue
+          }
+        }
+
         const buf = app.layer === "opaque" ? opBuf : app.layer === "cutout" ? cutBuf : trBuf
 
-        // --- NON-FULL BLOCK 3D GEOMETRY ---
+        // --- 2. NON-FULL BLOCK 3D GEOMETRY ---
         if (app.shape !== "cube") {
           switch (app.shape) {
             case "cross":
@@ -358,75 +651,86 @@ export function buildSubChunkGeometry(
               break
 
             case "slab_bottom":
-              emitSubBox(buf, app, wx, wy, wz, 0, 0, 0, 1, 0.5, 1)
+              emitSubBoxFaces(buf, app.faces, app.emissive, wx, wy, wz, 0, 0, 0, 1, 0.5, 1)
               break
 
             case "slab_top":
-              emitSubBox(buf, app, wx, wy, wz, 0, 0.5, 0, 1, 1, 1)
+              emitSubBoxFaces(buf, app.faces, app.emissive, wx, wy, wz, 0, 0.5, 0, 1, 1, 1)
               break
 
             case "stair": {
               const upsideDown = (app.meta & 4) !== 0
-              const dir = app.meta & 3 // 0=+X east, 1=-X west, 2=+Z south, 3=-Z north
-              // Base slab
-              emitSubBox(buf, app, wx, wy, wz, 0, upsideDown ? 0.5 : 0, 0, 1, upsideDown ? 1 : 0.5, 1)
-              // Step half
+              const dir = app.meta & 3
+              emitSubBoxFaces(buf, app.faces, app.emissive, wx, wy, wz, 0, upsideDown ? 0.5 : 0, 0, 1, upsideDown ? 1 : 0.5, 1)
               const sy0 = upsideDown ? 0 : 0.5
               const sy1 = upsideDown ? 0.5 : 1
-              if (dir === 0) emitSubBox(buf, app, wx, wy, wz, 0.5, sy0, 0, 1, sy1, 1)
-              else if (dir === 1) emitSubBox(buf, app, wx, wy, wz, 0, sy0, 0, 0.5, sy1, 1)
-              else if (dir === 2) emitSubBox(buf, app, wx, wy, wz, 0, sy0, 0.5, 1, sy1, 1)
-              else emitSubBox(buf, app, wx, wy, wz, 0, sy0, 0, 1, sy1, 0.5)
+              if (dir === 0) emitSubBoxFaces(buf, app.faces, app.emissive, wx, wy, wz, 0.5, sy0, 0, 1, sy1, 1)
+              else if (dir === 1) emitSubBoxFaces(buf, app.faces, app.emissive, wx, wy, wz, 0, sy0, 0, 0.5, sy1, 1)
+              else if (dir === 2) emitSubBoxFaces(buf, app.faces, app.emissive, wx, wy, wz, 0, sy0, 0.5, 1, sy1, 1)
+              else emitSubBoxFaces(buf, app.faces, app.emissive, wx, wy, wz, 0, sy0, 0, 1, sy1, 0.5)
               break
             }
 
-            case "torch": {
-              // Slender torch / candle stick
-              emitSubBox(buf, app, wx, wy, wz, 0.4375, 0, 0.4375, 0.5625, 0.625, 0.5625)
+            case "torch":
+              emitSubBoxFaces(buf, app.faces, app.emissive, wx, wy, wz, 0.4375, 0, 0.4375, 0.5625, 0.625, 0.5625)
               break
-            }
 
             case "layer": {
-              // Snow layer height = ((meta & 7) + 1) / 8; carpets/rails/plates = 0.0625
               const isSnow = selfId.startsWith("minecraft:snow_layer")
               const h = isSnow ? Math.min(1, ((app.meta & 7) + 1) / 8) : 0.0625
-              emitSubBox(buf, app, wx, wy, wz, 0, 0, 0, 1, h, 1)
+              emitSubBoxFaces(buf, app.faces, app.emissive, wx, wy, wz, 0, 0, 0, 1, h, 1)
+              break
+            }
+
+            case "ladder": {
+              // Vanilla 1.7.10 ladder meta is an ENUM (NOT a bitmask!):
+              // 2 = facing north (-Z), attached to +Z wall; 3 = facing south (+Z), attached to -Z wall;
+              // 4 = facing west (-X), attached to +X wall; 5 = facing east (+X), attached to -X wall.
+              const t = 0.05
+              const m = app.meta & 7
+              if (m === 2) emitSubBoxFaces(cutBuf, app.faces, false, wx, wy, wz, 0, 0, 1 - t, 1, 1, 1)
+              else if (m === 3) emitSubBoxFaces(cutBuf, app.faces, false, wx, wy, wz, 0, 0, 0, 1, 1, t)
+              else if (m === 4) emitSubBoxFaces(cutBuf, app.faces, false, wx, wy, wz, 1 - t, 0, 0, 1, 1, 1)
+              else emitSubBoxFaces(cutBuf, app.faces, false, wx, wy, wz, 0, 0, 0, t, 1, 1)
               break
             }
 
             case "vine": {
-              // Wall-hugging vine/ivy/ladder sheet based on bitmask meta (or adjacent solid walls)
-              const t = 0.06
+              const t = 0.05
               const m = app.meta
               let placed = false
-              if ((m & 1) !== 0) { emitSubBox(cutBuf, app, wx, wy, wz, 0, 0, 1 - t, 1, 1, 1); placed = true }
-              if ((m & 2) !== 0) { emitSubBox(cutBuf, app, wx, wy, wz, 0, 0, 0, t, 1, 1); placed = true }
-              if ((m & 4) !== 0) { emitSubBox(cutBuf, app, wx, wy, wz, 0, 0, 0, 1, 1, t); placed = true }
-              if ((m & 8) !== 0) { emitSubBox(cutBuf, app, wx, wy, wz, 1 - t, 0, 0, 1, 1, 1); placed = true }
-              if (!placed) emitSubBox(cutBuf, app, wx, wy, wz, 0, 0, 0, 1, 1, t)
+              if ((m & 1) !== 0) { emitSubBoxFaces(cutBuf, app.faces, false, wx, wy, wz, 0, 0, 1 - t, 1, 1, 1); placed = true }
+              if ((m & 2) !== 0) { emitSubBoxFaces(cutBuf, app.faces, false, wx, wy, wz, 0, 0, 0, t, 1, 1); placed = true }
+              if ((m & 4) !== 0) { emitSubBoxFaces(cutBuf, app.faces, false, wx, wy, wz, 0, 0, 0, 1, 1, t); placed = true }
+              if ((m & 8) !== 0) { emitSubBoxFaces(cutBuf, app.faces, false, wx, wy, wz, 1 - t, 0, 0, 1, 1, 1); placed = true }
+              if (!placed) emitSubBoxFaces(cutBuf, app.faces, false, wx, wy, wz, 0, 0, 0, 1, 1, t)
               break
             }
 
+            case "frame":
+              emitHollowFrame(buf, app.faces[4], wx, wy, wz)
+              break
+
             case "pipe": {
-              // Slender centered pipe/cable hub + auto-connected arms to adjacent pipes/machines/blocks
-              const lo = 0.3125
-              const hi = 0.6875
-              emitSubBox(buf, app, wx, wy, wz, lo, lo, lo, hi, hi, hi)
-              if (connectsTo(x + 1, y, z, "pipe")) emitSubBox(buf, app, wx, wy, wz, hi, lo, lo, 1, hi, hi)
-              if (connectsTo(x - 1, y, z, "pipe")) emitSubBox(buf, app, wx, wy, wz, 0, lo, lo, lo, hi, hi)
-              if (connectsTo(x, y + 1, z, "pipe")) emitSubBox(buf, app, wx, wy, wz, lo, hi, lo, hi, 1, hi)
-              if (connectsTo(x, y - 1, z, "pipe")) emitSubBox(buf, app, wx, wy, wz, lo, 0, lo, hi, lo, hi)
-              if (connectsTo(x, y, z + 1, "pipe")) emitSubBox(buf, app, wx, wy, wz, lo, lo, hi, hi, hi, 1)
-              if (connectsTo(x, y, z - 1, "pipe")) emitSubBox(buf, app, wx, wy, wz, lo, lo, 0, hi, hi, lo)
+              // Fallback for non-TE pipes: only connect to OTHER pipes (never falsely stick into floors/walls!)
+              const isPipe = (lx: number, ly: number, lz: number) => getBlockAtLocal(lx, ly, lz).app?.shape === "pipe"
+              let mask = 0
+              if (isPipe(x, y - 1, z)) mask |= 1
+              if (isPipe(x, y + 1, z)) mask |= 2
+              if (isPipe(x, y, z - 1)) mask |= 4
+              if (isPipe(x, y, z + 1)) mask |= 8
+              if (isPipe(x - 1, y, z)) mask |= 16
+              if (isPipe(x + 1, y, z)) mask |= 32
+              emitPipeByMask(buf, app.faces[4], wx, wy, wz, mask, 0.36)
               break
             }
 
             case "fence": {
-              emitSubBox(buf, app, wx, wy, wz, 0.375, 0, 0.375, 0.625, 1, 0.625)
-              if (connectsTo(x + 1, y, z, "fence")) emitSubBox(buf, app, wx, wy, wz, 0.625, 0.35, 0.4375, 1, 0.85, 0.5625)
-              if (connectsTo(x - 1, y, z, "fence")) emitSubBox(buf, app, wx, wy, wz, 0, 0.35, 0.4375, 0.375, 0.85, 0.5625)
-              if (connectsTo(x, y, z + 1, "fence")) emitSubBox(buf, app, wx, wy, wz, 0.4375, 0.35, 0.625, 0.5625, 0.85, 1)
-              if (connectsTo(x, y, z - 1, "fence")) emitSubBox(buf, app, wx, wy, wz, 0.4375, 0.35, 0, 0.5625, 0.85, 0.375)
+              emitSubBoxFaces(buf, app.faces, app.emissive, wx, wy, wz, 0.375, 0, 0.375, 0.625, 1, 0.625)
+              if (connectsTo(x + 1, y, z, "fence")) emitSubBoxFaces(buf, app.faces, app.emissive, wx, wy, wz, 0.625, 0.35, 0.4375, 1, 0.85, 0.5625)
+              if (connectsTo(x - 1, y, z, "fence")) emitSubBoxFaces(buf, app.faces, app.emissive, wx, wy, wz, 0, 0.35, 0.4375, 0.375, 0.85, 0.5625)
+              if (connectsTo(x, y, z + 1, "fence")) emitSubBoxFaces(buf, app.faces, app.emissive, wx, wy, wz, 0.4375, 0.35, 0.625, 0.5625, 0.85, 1)
+              if (connectsTo(x, y, z - 1, "fence")) emitSubBoxFaces(buf, app.faces, app.emissive, wx, wy, wz, 0.4375, 0.35, 0, 0.5625, 0.85, 0.375)
               break
             }
 
@@ -437,102 +741,27 @@ export function buildSubChunkGeometry(
               const cxNeg = connectsTo(x - 1, y, z, "pane")
               const czPos = connectsTo(x, y, z + 1, "pane")
               const czNeg = connectsTo(x, y, z - 1, "pane")
-              if (!cxPos && !cxNeg && !czPos && !czNeg) {
-                emitSubBox(buf, app, wx, wy, wz, pLo, 0, pLo, pHi, 1, pHi)
-              } else {
-                emitSubBox(buf, app, wx, wy, wz, pLo, 0, pLo, pHi, 1, pHi)
-                if (cxPos) emitSubBox(buf, app, wx, wy, wz, pHi, 0, pLo, 1, 1, pHi)
-                if (cxNeg) emitSubBox(buf, app, wx, wy, wz, 0, 0, pLo, pLo, 1, pHi)
-                if (czPos) emitSubBox(buf, app, wx, wy, wz, pLo, 0, pHi, pHi, 1, 1)
-                if (czNeg) emitSubBox(buf, app, wx, wy, wz, pLo, 0, 0, pHi, 1, pLo)
-              }
+              emitSubBoxFaces(buf, app.faces, app.emissive, wx, wy, wz, pLo, 0, pLo, pHi, 1, pHi)
+              if (cxPos) emitSubBoxFaces(buf, app.faces, app.emissive, wx, wy, wz, pHi, 0, pLo, 1, 1, pHi)
+              if (cxNeg) emitSubBoxFaces(buf, app.faces, app.emissive, wx, wy, wz, 0, 0, pLo, pLo, 1, pHi)
+              if (czPos) emitSubBoxFaces(buf, app.faces, app.emissive, wx, wy, wz, pLo, 0, pHi, pHi, 1, 1)
+              if (czNeg) emitSubBoxFaces(buf, app.faces, app.emissive, wx, wy, wz, pLo, 0, 0, pHi, 1, pLo)
               break
             }
 
             case "chest":
-              emitSubBox(buf, app, wx, wy, wz, 0.0625, 0, 0.0625, 0.9375, 0.875, 0.9375)
+              emitSubBoxFaces(buf, app.faces, app.emissive, wx, wy, wz, 0.0625, 0, 0.0625, 0.9375, 0.875, 0.9375)
               break
 
             case "low_block":
-              emitSubBox(buf, app, wx, wy, wz, 0, 0, 0, 1, 0.9375, 1)
+              emitSubBoxFaces(buf, app.faces, app.emissive, wx, wy, wz, 0, 0, 0, 1, 0.9375, 1)
               break
           }
           continue
         }
 
-        // --- FULL 1x1x1 CUBE (with cross-chunk culling + smooth Voxel AO) ---
-        for (let f = 0; f < 6; f++) {
-          const face = FACES[f]
-          const nx = x + face.dir[0]
-          const ny = y + face.dir[1]
-          const nz = z + face.dir[2]
-
-          const neighbor = getBlockAtLocal(nx, ny, nz)
-          if (neighbor.app) {
-            if (neighbor.app.occludes && app.layer !== "cutout") continue
-            if (app.layer === "transparent" && neighbor.app.layer === "transparent" && neighbor.id === selfId) {
-              continue
-            }
-          }
-
-          const uv = app.faces[f]
-          const vStart = buf.pos.length / 3
-          const baseShade = app.emissive ? Math.min(1.18, face.shade + 0.25) : face.shade
-
-          const cornerUvs: [number, number][] = [
-            [uv.u0, uv.v0],
-            [uv.u1, uv.v0],
-            [uv.u1, uv.v1],
-            [uv.u0, uv.v1],
-          ]
-
-          const aoVals = [3, 3, 3, 3]
-          for (let c = 0; c < 4; c++) {
-            const corner = face.corners[c]
-            buf.pos.push(wx + corner[0], wy + corner[1], wz + corner[2])
-            buf.norm.push(face.dir[0], face.dir[1], face.dir[2])
-            buf.uv.push(cornerUvs[c][0], cornerUvs[c][1])
-
-            let aoMul = 1.0
-            if (enableAO && !app.emissive && app.layer === "opaque") {
-              const [su, sv] = face.cornerSigns[c]
-              const s1 = isOccluderAt(
-                nx + face.uAxis[0] * su,
-                ny + face.uAxis[1] * su,
-                nz + face.uAxis[2] * su
-              )
-              const s2 = isOccluderAt(
-                nx + face.vAxis[0] * sv,
-                ny + face.vAxis[1] * sv,
-                nz + face.vAxis[2] * sv
-              )
-              const cn =
-                s1 && s2
-                  ? 1
-                  : isOccluderAt(
-                      nx + face.uAxis[0] * su + face.vAxis[0] * sv,
-                      ny + face.uAxis[1] * su + face.vAxis[1] * sv,
-                      nz + face.uAxis[2] * su + face.vAxis[2] * sv
-                    )
-              const level = s1 && s2 ? 0 : 3 - (s1 + s2 + cn)
-              aoVals[c] = level
-              aoMul = AO_CURVE[level]
-            }
-
-            const light = baseShade * aoMul
-            buf.col.push(
-              Math.min(1.25, uv.tint[0] * light),
-              Math.min(1.25, uv.tint[1] * light),
-              Math.min(1.25, uv.tint[2] * light)
-            )
-          }
-
-          if (aoVals[0] + aoVals[2] > aoVals[1] + aoVals[3]) {
-            buf.idx.push(vStart, vStart + 1, vStart + 2, vStart, vStart + 2, vStart + 3)
-          } else {
-            buf.idx.push(vStart + 1, vStart + 2, vStart + 3, vStart + 1, vStart + 3, vStart)
-          }
-        }
+        // --- 3. STANDARD FULL 1x1x1 CUBE ---
+        emitCulledCube(buf, app.faces, app.layer, app.emissive, selfId, x, y, z, wx, wy, wz)
       }
     }
   }

@@ -1,12 +1,15 @@
 package com.techiebreeze.oniworldsync;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
 import net.minecraft.block.Block;
 import net.minecraft.init.Blocks;
+import net.minecraft.tileentity.TileEntity;
+import net.minecraft.world.chunk.Chunk;
 import net.minecraft.world.chunk.storage.ExtendedBlockStorage;
 
 import com.google.gson.JsonArray;
@@ -56,12 +59,14 @@ public class SubChunkEncoder {
      * Encodes a 16x16x16 ExtendedBlockStorage into ONi's palette + RLE format (y*256 + z*16 + x)
      * with a fast 32-bit FNV-1a content hash so unchanged subchunks are skipped.
      */
+    @SuppressWarnings("unchecked")
     public static EncodedSubChunk encode(
         int dim,
         int cx,
         int cy,
         int cz,
         ExtendedBlockStorage ebs,
+        Chunk chunk,
         boolean forceLoaded
     ) {
         if (ebs == null || ebs.isEmpty()) {
@@ -111,9 +116,33 @@ public class SubChunkEncoder {
             return null;
         }
 
-        // Mix palette names & forceLoaded flag into hash so any visual or metadata change is caught
+        // Collect exact in-game TileEntity visuals (GT machines/pipes/frames, EnderIO conduit bundles) inside this 16x16x16 subchunk
+        JsonArray teVisuals = new JsonArray();
+        if (chunk != null && chunk.chunkTileEntityMap != null && !chunk.chunkTileEntityMap.isEmpty()) {
+            int minY = cy * 16;
+            int maxY = minY + 15;
+            Collection<TileEntity> tiles = chunk.chunkTileEntityMap.values();
+            for (TileEntity te : tiles) {
+                if (te == null || te.isInvalid()) continue;
+                if (te.yCoord < minY || te.yCoord > maxY) continue;
+                int lx = te.xCoord & 15;
+                int ly = te.yCoord & 15;
+                int lz = te.zCoord & 15;
+                int localIdx = (ly << 8) | (lz << 4) | lx;
+                JsonObject vis = TileVisualInspector.inspect(te, localIdx);
+                if (vis != null) {
+                    teVisuals.add(vis);
+                }
+            }
+        }
+
+        // Mix palette names, forceLoaded flag, and TileEntity visual state into hash
         for (int i = 0; i < palette.size(); i++) {
             hash ^= palette.get(i).hashCode();
+            hash *= 0x01000193;
+        }
+        if (teVisuals.size() > 0) {
+            hash ^= teVisuals.toString().hashCode();
             hash *= 0x01000193;
         }
         if (forceLoaded) {
@@ -130,6 +159,9 @@ public class SubChunkEncoder {
         obj.addProperty("hash", hashHex);
         if (forceLoaded) {
             obj.addProperty("forceLoaded", true);
+        }
+        if (teVisuals.size() > 0) {
+            obj.add("teVisuals", teVisuals);
         }
 
         JsonArray palArr = new JsonArray();

@@ -316,8 +316,8 @@ async function executeSelfUpdate(config: Config, options: { forceRebuild?: boole
             const ifDir = path.join(repoRoot, "interface")
             if (hasChange("interface/package.json") || hasChange("interface/package-lock.json")) {
                 status.step = "安装 @oni/interface 依赖"
-                appendLog("执行 interface: npm install")
-                await runCommandStreaming("npm", ["install"], ifDir)
+                appendLog("执行 interface: npm install --include=dev")
+                await runCommandStreaming("npm", ["install", "--include=dev"], ifDir)
             }
             status.step = "构建 @oni/interface"
             appendLog("执行 interface: npm run build")
@@ -329,8 +329,8 @@ async function executeSelfUpdate(config: Config, options: { forceRebuild?: boole
             const feDir = path.join(repoRoot, "frontend")
             if (hasChange("frontend/package.json") || hasChange("frontend/package-lock.json")) {
                 status.step = "安装前端依赖"
-                appendLog("执行 frontend: npm install")
-                await runCommandStreaming("npm", ["install"], feDir)
+                appendLog("执行 frontend: npm install --include=dev")
+                await runCommandStreaming("npm", ["install", "--include=dev"], feDir)
             }
             status.step = "构建前端 SPA"
             appendLog("执行 frontend: npm run build")
@@ -342,8 +342,8 @@ async function executeSelfUpdate(config: Config, options: { forceRebuild?: boole
             const beDir = path.join(repoRoot, "backend")
             if (hasChange("backend/package.json") || hasChange("backend/package-lock.json")) {
                 status.step = "安装后端依赖"
-                appendLog("执行 backend: npm install")
-                await runCommandStreaming("npm", ["install"], beDir)
+                appendLog("执行 backend: npm install --include=dev")
+                await runCommandStreaming("npm", ["install", "--include=dev"], beDir)
             }
             status.step = "构建后端服务"
             appendLog("执行 backend: npm run build")

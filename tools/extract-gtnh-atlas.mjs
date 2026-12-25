@@ -739,6 +739,11 @@ function buildModdedBlockRules(texIndex, existingRules, extraBlockIds) {
   const gtMachineBottom = pick(gtDoms, [/^iconsets\/machine_lv_bottom$/i, /^iconsets\/machine_mv_bottom$/i]) || gtMachineSide
   const gtGrate = pick(gtDoms, [/^iconsets\/machine_casing_grate$/i])
   const gtReinfConcrete = pick(gtDoms, [/^iconsets\/block_reinforced_concrete$/i])
+  const gtPlascrete = pick(gtDoms, [/^iconsets\/block_plascrete$/i, /^iconsets\/machine_casing_clean_stainlesssteel$/i])
+  const gtCokeOven = pick(gtDoms, [/^iconsets\/coke_oven_casing$/i])
+  const gtGearBronze = pick(gtDoms, [/^iconsets\/machine_casing_gearbox_bronze$/i])
+  const gtPipeBronze = pick(gtDoms, [/^iconsets\/machine_casing_pipe_bronze$/i])
+  const gtHeatProof = pick(gtDoms, [/^iconsets\/machine_casing_heatproof$/i, /^iconsets\/machine_casing_invar$/i]) || gtSteel
   const gtGraniteBlack = pick(gtDoms, [/^iconsets\/granite_black_stone$/i])
   const gtGraniteRed = pick(gtDoms, [/^iconsets\/granite_red_stone$/i])
   const gtMarble = pick(gtDoms, [/^iconsets\/marble_stone$/i])
@@ -748,7 +753,6 @@ function buildModdedBlockRules(texIndex, existingRules, extraBlockIds) {
 
   if (gtMachineSide) {
     blocks["gregtech:gt.blockmachines"] = { top: gtMachineTop || gtMachineSide, bottom: gtMachineBottom || gtMachineSide, side: gtMachineSide }
-    // Meta 2..6 are pipes/cables/wires — steel pipe look
     if (gtSteel) {
       for (const pm of [2, 3, 4, 5, 6]) {
         blocks[`gregtech:gt.blockmachines:${pm}`] = { all: gtSteel }
@@ -758,25 +762,38 @@ function buildModdedBlockRules(texIndex, existingRules, extraBlockIds) {
   if (gtSteel || gtBronze) {
     blocks["gregtech:gt.blockcasings"] = { all: gtSteel || gtBronze }
     if (gtBronze) blocks["gregtech:gt.blockcasings:10"] = { all: gtBronze }
+    if (gtHeatProof) blocks["gregtech:gt.blockcasings:11"] = { all: gtHeatProof }
   }
   if (gtSteel) {
     blocks["gregtech:gt.blockcasings2"] = { all: gtSteel }
+    blocks["gregtech:gt.blockcasings2:0"] = { all: gtSteel }
     if (gtFrost) blocks["gregtech:gt.blockcasings2:1"] = { all: gtFrost }
+    if (gtGearBronze) blocks["gregtech:gt.blockcasings2:2"] = { all: gtGearBronze }
+    if (gtPipeBronze) blocks["gregtech:gt.blockcasings2:12"] = { all: gtPipeBronze }
     if (gtGrate) blocks["gregtech:gt.blockcasings2:14"] = { all: gtGrate }
+    blocks["gregtech:gt.blockcasings3"] = { all: gtSteel }
+    blocks["gregtech:gt.blockcasings9"] = { all: gtSteel }
+    blocks["gregtech:gt.blockframes"] = { all: gtSteel }
   }
   if (gtStainless) {
     blocks["gregtech:gt.blockcasings4"] = { all: gtStainless }
     if (gtTungsten) blocks["gregtech:gt.blockcasings4:0"] = { all: gtTungsten }
     blocks["gregtech:gt.blockcasings4:1"] = { all: gtStainless }
     if (gtTitanium) blocks["gregtech:gt.blockcasings4:2"] = { all: gtTitanium }
+    blocks["gregtech:gt.blockcasings4:15"] = { all: gtStainless }
   }
   if (gtCoilCupro || gtCoilKanthal) {
     blocks["gregtech:gt.blockcasings5"] = { all: gtCoilKanthal || gtCoilCupro, emissive: true }
     if (gtCoilCupro) blocks["gregtech:gt.blockcasings5:0"] = { all: gtCoilCupro, emissive: true }
     if (gtCoilKanthal) blocks["gregtech:gt.blockcasings5:1"] = { all: gtCoilKanthal, emissive: true }
     if (gtCoilNichrome) blocks["gregtech:gt.blockcasings5:2"] = { all: gtCoilNichrome, emissive: true }
+    blocks["gregtech:gt.blockcasings5:3"] = { all: gtCoilNichrome || gtCoilKanthal, emissive: true }
   }
   if (gtPtfe) blocks["gregtech:gt.blockcasings8"] = { all: gtPtfe }
+  if (gtCokeOven) blocks["gregtech:gt.blockcasings12"] = { all: gtCokeOven }
+  if (gtBronze) blocks["gregtech:gt.blockreinforced:0"] = { all: gtBronze }
+  if (gtTungsten) blocks["gregtech:gt.blockreinforced:1"] = { all: gtTungsten }
+  if (gtPlascrete) blocks["gregtech:gt.blockreinforced:2"] = { all: gtPlascrete }
   if (gtReinfConcrete) blocks["gregtech:gt.blockreinforced"] = { all: gtReinfConcrete }
   if (gtGraniteBlack) blocks["gregtech:gt.blockgranites"] = { all: gtGraniteBlack }
   if (gtGraniteRed) blocks["gregtech:gt.blockgranites:8"] = { all: gtGraniteRed }
@@ -900,20 +917,67 @@ function buildModdedBlockRules(texIndex, existingRules, extraBlockIds) {
     blocks["BiomesOPlenty:flowers2"] = { all: bopFlower, cutout: true }
   }
 
-  // --- Tinkers' Construct, StorageDrawers, Forestry / ExtraBees, Railcraft, EnderIO, IC2, HarvestCraft ---
-  const tcSeared = pick(["tinker"], [/^smeltery\/searedbrick$/i, /^nether_searedbrick$/i])
-  if (tcSeared) blocks["TConstruct:SearedBrick"] = { all: tcSeared }
+  // --- Tinkers' Construct (Smeltery, Seared Bricks, Crafting Station, Slime Leaves) ---
+  const tcSearedBrick = pick(["tinker"], [/^searedbrick$/i, /^nether_searedbrick$/i])
+  const tcSearedStone = pick(["tinker"], [/^searedstone$/i, /^nether_searedstone$/i]) || tcSearedBrick
+  const tcSearedCobble = pick(["tinker"], [/^searedcobble$/i]) || tcSearedStone
+  const tcSearedWindow = pick(["tinker"], [/^searedwindow_side$/i])
+  const tcSearedGauge = pick(["tinker"], [/^searedgague_side$/i]) || tcSearedWindow
+  const tcSmelteryCtrl = pick(["tinker"], [/^nether_smeltery_inactive$/i]) || tcSearedBrick
+  if (tcSearedBrick) {
+    blocks["TConstruct:SearedBrick"] = { all: tcSearedBrick }
+    blocks["TConstruct:Smeltery"] = { all: tcSearedBrick }
+    blocks["TConstruct:Smeltery:0"] = { top: tcSearedStone, bottom: tcSearedStone, side: tcSearedBrick, front: tcSmelteryCtrl }
+    blocks["TConstruct:Smeltery:1"] = { all: tcSearedStone }
+    blocks["TConstruct:Smeltery:2"] = { all: tcSearedBrick }
+    if (tcSearedGauge) blocks["TConstruct:Smeltery:3"] = { all: tcSearedGauge, transparent: true }
+    if (tcSearedWindow) blocks["TConstruct:Smeltery:4"] = { all: tcSearedWindow, transparent: true }
+    blocks["TConstruct:Smeltery:5"] = { all: tcSearedStone }
+    blocks["TConstruct:Smeltery:6"] = { all: tcSearedCobble }
+    blocks["TConstruct:SearedBlock"] = { all: tcSearedStone }
+    blocks["TConstruct:CraftedSoil"] = { all: tcSearedCobble }
+  }
+  const tcCraftTop = pick(["tinker"], [/^craftingstation_top$/i])
+  const tcCraftSide = pick(["tinker"], [/^craftingstation_side$/i])
+  if (tcCraftTop && tcCraftSide) {
+    blocks["TConstruct:CraftingStation"] = { top: tcCraftTop, bottom: tcCraftSide, side: tcCraftSide }
+  }
   const tcSlimeLeaf = pick(["tinker"], [/^slimeleaves/i]) || (texIndex.has("minecraft:leaves_oak") ? "minecraft:leaves_oak" : null)
   if (tcSlimeLeaf) blocks["TConstruct:slime.leaves"] = { all: tcSlimeLeaf, cutout: true, tint: "#4cd9c0" }
 
   const sdFront = pick(["storagedrawers"], [/^drawers_oak_front_1$/i])
   const sdSide = pick(["storagedrawers"], [/^drawers_oak_side$/i]) || sdFront
+  const sdCtrl = pick(["storagedrawers"], [/^drawers_controller_front$/i]) || sdFront
   if (sdFront) {
     for (const k of ["fullDrawers1", "fullDrawers2", "fullDrawers4", "halfDrawers2", "halfDrawers4", "fullCustom1", "fullCustom2", "fullCustom4"]) {
       blocks[`StorageDrawers:${k}`] = { top: sdSide, bottom: sdSide, side: sdSide, front: sdFront }
     }
+    blocks["StorageDrawers:controller"] = { top: sdSide, bottom: sdSide, side: sdSide, front: sdCtrl }
   }
 
+  // --- Forestry (Trees, Leaves, Hives, Apiary, Alveary) ---
+  const forBark = pick(["forestry"], [/^wood\/bark\.larch$/i, /^wood\/bark\.pine$/i, /^wood\/bark\.oak$/i, /^wood\/bark\./i])
+  const forHeart = pick(["forestry"], [/^wood\/heart\.larch$/i, /^wood\/heart\.pine$/i, /^wood\/heart\./i]) || forBark
+  if (forBark) {
+    for (const k of ["Forestry:logs", "Forestry:logsFireproof", "Forestry:planks", "Forestry:planksFireproof"]) {
+      blocks[k] = { top: forHeart, bottom: forHeart, side: forBark }
+    }
+  }
+  const forLeaves = pick(["forestry"], [/^leaves\/deciduous\.fancy$/i, /^leaves\/conifers\.fancy$/i, /^leaves\/deciduous\.plain$/i])
+  if (forLeaves) {
+    blocks["Forestry:leaves"] = { all: forLeaves, cutout: true, tint: "#4e9a3d" }
+  } else if (texIndex.has("minecraft:leaves_oak")) {
+    blocks["Forestry:leaves"] = { all: "minecraft:leaves_oak", cutout: true, tint: "#4e9a3d" }
+  }
+  const forAlvPlain = pick(["forestry"], [/^apiculture\/alveary\.plain$/i])
+  const forAlvBot = pick(["forestry"], [/^apiculture\/alveary\.bottom$/i]) || forAlvPlain
+  const forAlvEnt = pick(["forestry"], [/^apiculture\/alveary\.entrance$/i]) || forAlvPlain
+  if (forAlvPlain) {
+    blocks["Forestry:alveary"] = { top: forAlvBot, bottom: forAlvBot, side: forAlvPlain }
+    blocks["Forestry:alveary:0"] = { top: forAlvBot, bottom: forAlvBot, side: forAlvPlain }
+    blocks["Forestry:alveary:1"] = { top: forAlvBot, bottom: forAlvBot, side: forAlvEnt }
+    blocks["ExtraBees:alveary"] = { top: forAlvBot, bottom: forAlvBot, side: forAlvPlain }
+  }
   const hiveSide = pick(["forestry"], [/^beehives\/beehive\.1\.side$/i])
   const hiveTop = pick(["forestry"], [/^beehives\/beehive\.1\.top$/i]) || hiveSide
   if (hiveSide) {
@@ -923,17 +987,45 @@ function buildModdedBlockRules(texIndex, existingRules, extraBlockIds) {
   const apiarySide = pick(["forestry"], [/^apiary\.2$/i, /^apiary\.0$/i])
   const apiaryTop = pick(["forestry"], [/^apiary\.1$/i]) || apiarySide
   if (apiarySide) blocks["Forestry:apiculture"] = { top: apiaryTop, bottom: apiaryTop, side: apiarySide }
-  if (texIndex.has("minecraft:leaves_oak")) blocks["Forestry:leaves"] = { all: "minecraft:leaves_oak", cutout: true, tint: "#559a3e" }
 
+  // --- Railcraft (EXACT EnumMachineAlpha & EnumMachineBeta!) ---
   const rcCoke = pick(["railcraft"], [/^coke\.oven$/i])
   const rcBlast = pick(["railcraft"], [/^blast\.furnace$/i])
-  const rcTank = pick(["railcraft"], [/^boiler\.tank\.pressure\.low$/i, /^new\/tank\.iron\.wall$/i])
+  const rcIronWall = pick(["railcraft"], [/^tank\.iron\.wall$/i])
+  const rcIronGauge = pick(["railcraft"], [/^tank\.iron\.gauge$/i])
+  const rcIronValve = pick(["railcraft"], [/^tank\.iron\.valve$/i])
+  const rcBoilerLow = pick(["railcraft"], [/^boiler\.tank\.pressure\.low$/i])
+  const rcBoilerHigh = pick(["railcraft"], [/^boiler\.tank\.pressure\.high$/i])
+  const rcFireSolid = pick(["railcraft"], [/^boiler\.firebox\.solid$/i])
+  const rcFireFluid = pick(["railcraft"], [/^boiler\.firebox\.liquid$/i])
   if (rcCoke) blocks["Railcraft:machine.alpha:7"] = { all: rcCoke }
   if (rcBlast) blocks["Railcraft:machine.alpha:12"] = { all: rcBlast }
-  if (rcTank || texIndex.has("minecraft:planks_oak")) {
-    blocks["Railcraft:machine.alpha:14"] = { all: texIndex.has("minecraft:planks_oak") ? "minecraft:planks_oak" : rcTank }
-    blocks["Railcraft:machine.alpha"] = { all: rcTank || rcCoke }
+  if (texIndex.has("minecraft:planks_oak")) blocks["Railcraft:machine.alpha:14"] = { all: "minecraft:planks_oak" }
+  if (rcCoke) blocks["Railcraft:machine.alpha"] = { all: rcCoke }
+  if (rcIronWall) blocks["Railcraft:machine.beta:0"] = { all: rcIronWall }
+  if (rcIronGauge) blocks["Railcraft:machine.beta:1"] = { all: rcIronGauge, transparent: true }
+  if (rcIronValve) blocks["Railcraft:machine.beta:2"] = { all: rcIronValve }
+  if (rcBoilerLow) blocks["Railcraft:machine.beta:3"] = { all: rcBoilerLow }
+  if (rcBoilerHigh) blocks["Railcraft:machine.beta:4"] = { all: rcBoilerHigh }
+  if (rcFireSolid) blocks["Railcraft:machine.beta:5"] = { all: rcFireSolid }
+  if (rcFireFluid) blocks["Railcraft:machine.beta:6"] = { all: rcFireFluid }
+  if (rcIronWall) blocks["Railcraft:machine.beta"] = { all: rcIronWall }
+
+  // --- Miscellaneous common GTNH base blocks ---
+  if (texIndex.has("minecraft:glass")) {
+    blocks["BuildCraft|Factory:tankBlock"] = { all: "minecraft:glass", transparent: true }
+    blocks["Thaumcraft:blockJar"] = { all: "minecraft:glass", transparent: true }
   }
+  if (texIndex.has("minecraft:stonebrick")) blocks["EnderIO:blockReservoir"] = { all: "minecraft:stonebrick" }
+  if (texIndex.has("minecraft:dirt")) blocks["Ztones:cleanDirt"] = { all: "minecraft:dirt" }
+  if (texIndex.has("minecraft:farmland_wet")) blocks["RandomThings:fertilizedDirt_tilled"] = { top: "minecraft:farmland_wet", bottom: "minecraft:dirt", side: "minecraft:dirt" }
+  if (texIndex.has("minecraft:end_stone")) blocks["Botania:endStoneBrick"] = { all: "minecraft:end_stone" }
+  if (texIndex.has("minecraft:wool_colored_white")) {
+    blocks["OpenBlocks:elevator"] = { all: "minecraft:wool_colored_white" }
+    blocks["cookingforblockheads:white_kitchen_floor"] = { all: "minecraft:wool_colored_white" }
+  }
+  if (texIndex.has("minecraft:iron_block")) blocks["Thaumcraft:blockTube"] = { all: "minecraft:iron_block" }
+  if (gtSteel) blocks["LogisticsPipes:logisticsPipeBlock"] = { all: gtSteel }
 
   const eioConduit = pick(["enderio"], [/^conduitconnector$/i, /^machinechassis$/i])
   if (eioConduit) blocks["EnderIO:blockConduitBundle"] = { all: eioConduit }
@@ -1163,7 +1255,7 @@ async function main() {
 
       if (domain === "gregtech" && rel.startsWith("iconsets/")) {
         const keepIconset =
-          /^(iconsets\/(machine_|metallic\/ore$|dull\/ore$|shiny\/ore$|gem|lapis|quartz|block_reinforced))/i.test(rel) ||
+          /^(iconsets\/(machine_|overlay_|coke_oven|block_plascrete|block_reinforced|metallic\/ore$|dull\/ore$|shiny\/ore$|gem|lapis|quartz))/i.test(rel) ||
           /casing|coil|granite|marble|basalt|concrete/i.test(rel)
         if (!keepIconset) continue
       }
@@ -1228,13 +1320,31 @@ async function main() {
     validBlocks[blockId] = cleaned
   }
 
-  // Ensure GT ore stone-type textures are always included in tiles even if not directly referenced in validBlocks
-  for (const requiredKey of [
+  // Ensure GT ore stone-types, ALL GT tier hulls, and GT front overlays are always packed in atlas!
+  const requiredTiles = [
     "minecraft:stone", "minecraft:iron_ore", "minecraft:quartz_ore", "minecraft:netherrack",
     "minecraft:end_stone", "minecraft:deepslate", "galacticraftmoon:bottom",
     "gregtech:iconsets/granite_black_stone", "gregtech:iconsets/granite_red_stone",
     "gregtech:iconsets/marble_stone", "gregtech:iconsets/basalt_stone",
-  ]) {
+    "gregtech:iconsets/overlay_energy_in", "gregtech:iconsets/overlay_energy_out",
+    "gregtech:iconsets/overlay_pipe_in", "gregtech:iconsets/overlay_pipe_out",
+    "gregtech:iconsets/overlay_maintenance", "gregtech:iconsets/overlay_muffler",
+    "gregtech:iconsets/overlay_qtank", "gregtech:iconsets/overlay_qchest",
+    "gregtech:iconsets/overlay_screen",
+    "gregtech:iconsets/coke_oven_overlay_inactive", "gregtech:iconsets/coke_oven_overlay_active",
+    "gregtech:iconsets/overlay_front_electric_blast_furnace", "gregtech:iconsets/overlay_front_electric_blast_furnace_active",
+    "gregtech:iconsets/overlay_front_diesel_engine", "gregtech:iconsets/overlay_front_diesel_engine_active",
+    "gregtech:iconsets/overlay_front_chemical_reactor", "gregtech:iconsets/overlay_front_chemical_reactor_active",
+    "gregtech:iconsets/overlay_front_steam_turbine", "gregtech:iconsets/overlay_front_steam_turbine_active",
+  ]
+  for (const tier of ["ulv", "lv", "mv", "hv", "ev", "iv", "luv", "zpm", "uv", "bronze", "steel"]) {
+    requiredTiles.push(
+      `gregtech:iconsets/machine_${tier}_top`,
+      `gregtech:iconsets/machine_${tier}_side`,
+      `gregtech:iconsets/machine_${tier}_bottom`
+    )
+  }
+  for (const requiredKey of requiredTiles) {
     if (texIndex.has(requiredKey)) usedTileKeys.add(requiredKey)
   }
 

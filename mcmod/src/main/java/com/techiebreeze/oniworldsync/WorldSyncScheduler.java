@@ -428,6 +428,7 @@ public class WorldSyncScheduler {
                 cy,
                 ref.chunk.zPosition,
                 ebs,
+                ref.chunk,
                 ref.forceLoaded
             );
             if (encoded == null) continue;

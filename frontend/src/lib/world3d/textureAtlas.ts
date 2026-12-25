@@ -56,7 +56,9 @@ export type BlockShape =
   | "torch"
   | "layer"
   | "vine"
+  | "ladder"
   | "pipe"
+  | "frame"
   | "fence"
   | "pane"
   | "chest"
@@ -201,12 +203,11 @@ export function classifyBlockShape(blockId: string): { shape: BlockShape; meta: 
     return { shape: "torch", meta }
   }
 
-  // 6. Wall-hugging vines, ivy, ladders
-  if (
-    lower === "minecraft:vine" ||
-    lower === "biomesoplenty:ivy" ||
-    lower === "minecraft:ladder"
-  ) {
+  // 6. Wall-hugging vines & ivy (bitmask meta) vs Ladders (enum meta 2/3/4/5!)
+  if (lower === "minecraft:ladder") {
+    return { shape: "ladder", meta }
+  }
+  if (lower === "minecraft:vine" || lower === "biomesoplenty:ivy") {
     return { shape: "vine", meta }
   }
 
@@ -224,11 +225,18 @@ export function classifyBlockShape(blockId: string): { shape: BlockShape; meta: 
     return { shape: "layer", meta }
   }
 
-  // 8. Pipes, cables, wires, conduits (GT blockmachines meta 2..6 are GT pipes/wires/frames!)
+  // 8. GT Metal Frame Boxes (hollow 12-edge frame)
+  if (lower === "gregtech:gt.blockframes") {
+    return { shape: "frame", meta }
+  }
+
+  // 8b. Pipes, cables, wires, conduits (GT blockmachines meta 2..6 are GT pipes/wires/frames!)
   if (
     lower === "enderio:blockconduitbundle" ||
     lower === "galacticraftcore:tile.oxygenpipe" ||
     lower === "ic2:blockminingpipe" ||
+    lower === "thaumcraft:blocktube" ||
+    lower === "logisticspipes:logisticspipeblock" ||
     lower === "appliedenergistics2:tile.blockcablebus" ||
     lower.includes("conduit") ||
     lower.includes("pipe") ||
@@ -580,6 +588,103 @@ export class TextureAtlasManager {
   }
 
   /**
+   * Returns a metallic tinted UV (for GT pipes/cables/frames and EnderIO conduit strands).
+   */
+  public getTintedMetalUv(hex?: string): FaceUV {
+    const tint = parseHexTint(hex)
+    const whiteTile = this.remoteTileCoords.get("minecraft:white_concrete")
+    if (whiteTile) return this.rectToUv(whiteTile[0], whiteTile[1], tint)
+    return this.procUv("casing", tint)
+  }
+
+  /**
+   * Resolves exact GT5u tier hull 6-face UVs (ULV..UV, Bronze, Steel) with optional spray-paint tint.
+   */
+  public getGtTierHull(tier = 1, sprayHex?: string): [FaceUV, FaceUV, FaceUV, FaceUV, FaceUV, FaceUV] {
+    const tierNames: Record<number, string> = {
+      [-2]: "steel",
+      [-1]: "bronze",
+      0: "ulv",
+      1: "lv",
+      2: "mv",
+      3: "hv",
+      4: "ev",
+      5: "iv",
+      6: "luv",
+      7: "zpm",
+      8: "uv",
+    }
+    const tierFallbackHex: Record<number, string> = {
+      [-2]: "#94a3b8",
+      [-1]: "#d97706",
+      0: "#9ca3af",
+      1: "#cbd5e1",
+      2: "#fb923c",
+      3: "#facc15",
+      4: "#a855f7",
+      5: "#38bdf8",
+      6: "#f472b6",
+      7: "#34d399",
+      8: "#e2e8f0",
+    }
+    const tName = tierNames[tier] || (tier > 8 ? "uv" : "lv")
+    const tint = parseHexTint(sprayHex)
+
+    const pick = (face: "top" | "bottom" | "side"): FaceUV => {
+      const key = `gregtech:iconsets/machine_${tName}_${face}`
+      const coord = this.remoteTileCoords.get(key)
+      if (coord) return this.rectToUv(coord[0], coord[1], tint)
+      const fallbackTint = sprayHex ? tint : parseHexTint(tierFallbackHex[tier] || "#cbd5e1")
+      return this.procUv("casing", fallbackTint)
+    }
+
+    const top = pick("top")
+    const bottom = pick("bottom")
+    const side = pick("side")
+    return [top, bottom, side, side, side, side]
+  }
+
+  /**
+   * Resolves exact GT5u front overlay decal UV for a machine/hatch/bus/tank/controller.
+   */
+  public getGtOverlayUv(overlay?: string, active = false): FaceUV | null {
+    const keyMap: Record<string, string[]> = {
+      energy_in: ["gregtech:iconsets/overlay_energy_in"],
+      energy_out: ["gregtech:iconsets/overlay_energy_out"],
+      pipe_in: ["gregtech:iconsets/overlay_pipe_in"],
+      pipe_out: ["gregtech:iconsets/overlay_pipe_out"],
+      maintenance: ["gregtech:iconsets/overlay_maintenance"],
+      muffler: ["gregtech:iconsets/overlay_muffler"],
+      tank: ["gregtech:iconsets/overlay_qtank"],
+      chest: ["gregtech:iconsets/overlay_qchest"],
+      coke: active
+        ? ["gregtech:iconsets/coke_oven_overlay_active", "gregtech:iconsets/coke_oven_overlay_inactive"]
+        : ["gregtech:iconsets/coke_oven_overlay_inactive"],
+      ebf: active
+        ? ["gregtech:iconsets/overlay_front_electric_blast_furnace_active", "gregtech:iconsets/overlay_front_electric_blast_furnace"]
+        : ["gregtech:iconsets/overlay_front_electric_blast_furnace"],
+      diesel: active
+        ? ["gregtech:iconsets/overlay_front_diesel_engine_active", "gregtech:iconsets/overlay_front_diesel_engine"]
+        : ["gregtech:iconsets/overlay_front_diesel_engine"],
+      chemical: active
+        ? ["gregtech:iconsets/overlay_front_chemical_reactor_active", "gregtech:iconsets/overlay_front_chemical_reactor", "gregtech:iconsets/overlay_screen"]
+        : ["gregtech:iconsets/overlay_front_chemical_reactor", "gregtech:iconsets/overlay_screen"],
+      steam: active
+        ? ["gregtech:iconsets/overlay_front_steam_turbine_active", "gregtech:iconsets/overlay_front_steam_turbine"]
+        : ["gregtech:iconsets/overlay_front_steam_turbine"],
+      battery: ["gregtech:iconsets/overlay_energy_out", "gregtech:iconsets/overlay_energy_in"],
+      pump: ["gregtech:iconsets/overlay_pipe_out"],
+      machine: ["gregtech:iconsets/overlay_screen"],
+    }
+    const candidates = keyMap[overlay || "machine"] || keyMap.machine
+    for (const k of candidates) {
+      const coord = this.remoteTileCoords.get(k)
+      if (coord) return this.rectToUv(coord[0], coord[1], [1, 1, 1])
+    }
+    return null
+  }
+
+  /**
    * Resolves GT5u ore stone type dynamically from 16-bit metadata (meta % 16000) / 1000
    * so Overworld, Nether, End, Granite, Deepslate, and Moon ores match their exact host stone!
    */
@@ -688,7 +793,7 @@ export class TextureAtlasManager {
       if (top && bottom && east && west && south && north) {
         let layer: "opaque" | "cutout" | "transparent" = remoteDef.transparent
           ? "transparent"
-          : remoteDef.cutout || shape === "cross" || shape === "vine"
+          : remoteDef.cutout || shape === "cross" || shape === "vine" || shape === "ladder"
           ? "cutout"
           : "opaque"
         if (shape === "torch" && remoteDef.cutout) layer = "cutout"

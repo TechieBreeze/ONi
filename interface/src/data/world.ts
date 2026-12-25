@@ -3,6 +3,39 @@ export interface WorldDimensionMeta {
     name: string
 }
 
+export interface WorldConduitStrand {
+    /** "power" | "item" | "fluid" | "redstone" | "me" | "gas" */
+    kind: string
+    /** 6-bit ForgeDirection mask: bit 0=-Y, 1=+Y, 2=-Z, 3=+Z, 4=-X, 5=+X */
+    conduitMask: number
+    /** 6-bit ForgeDirection mask for external connections (shows connector plate) */
+    extMask: number
+}
+
+export interface WorldTileVisual {
+    /** Local subchunk voxel index: y*256 + z*16 + x (0..4095) */
+    idx: number
+    type: "gt_machine" | "gt_pipe" | "gt_frame" | "eio_conduit"
+    /** GT tier: -2=Steel, -1=Bronze, 0=ULV, 1=LV, 2=MV, 3=HV, 4=EV, 5=IV, 6=LuV, 7=ZPM, 8=UV */
+    tier?: number
+    /** ForgeDirection ordinal: 0=-Y, 1=+Y, 2=-Z(N), 3=+Z(S), 4=-X(W), 5=+X(E) */
+    facing?: number
+    active?: boolean
+    /** GT front overlay identifier */
+    overlay?: string
+    /** 6-bit ForgeDirection real pipe connection bitmask */
+    connMask?: number
+    /** Pipe/wire diameter 0.15..0.88 */
+    thickness?: number
+    /** Real RGB hex color (e.g. "#d97706") */
+    color?: string
+    insulated?: boolean
+    /** EnderIO facade block ID ("modid:block:meta") */
+    facade?: string
+    /** EnderIO conduits inside this bundle */
+    conduits?: WorldConduitStrand[]
+}
+
 export interface WorldSubChunk {
     dim: number
     cx: number
@@ -15,6 +48,8 @@ export interface WorldSubChunk {
     palette: string[]
     /** Run-length encoded [paletteIdx, count, ...] covering 4096 voxels in y*256 + z*16 + x order */
     rle: number[]
+    /** Exact in-game TileEntity visual states (GT machines/pipes/frames, EnderIO conduit bundles) */
+    teVisuals?: WorldTileVisual[]
 }
 
 export interface WorldWarp {
