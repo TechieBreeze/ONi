@@ -37,6 +37,7 @@ interface WorldState {
   dimMachineCounts: Record<string, number>
   loadedDims: Record<number, boolean>
   loadingDim: number | null
+  localDemoMode: boolean
   serverTick: number
   tps: number
   updatedAt: number
@@ -50,7 +51,9 @@ interface WorldState {
   timeOfDay: number
   showMachineOverlays: boolean
 
-  setSnapshot: (snapshot: worldModel.WorldSnapshot) => void
+  setSnapshot: (snapshot: worldModel.WorldSnapshot, force?: boolean) => void
+  enterLocalDemo: (snapshot: worldModel.WorldSnapshot) => void
+  exitLocalDemo: (liveMetaSnapshot?: worldModel.WorldSnapshot) => void
   mergeDimData: (
     dim: number,
     subChunks: worldModel.WorldSubChunk[],
@@ -118,6 +121,7 @@ export const useWorldStore = create<WorldState>((set) => ({
   dimMachineCounts: {},
   loadedDims: {},
   loadingDim: null,
+  localDemoMode: false,
   serverTick: 0,
   tps: 20,
   updatedAt: 0,
@@ -131,8 +135,9 @@ export const useWorldStore = create<WorldState>((set) => ({
   timeOfDay: 11.5,
   showMachineOverlays: true,
 
-  setSnapshot: (snapshot) =>
+  setSnapshot: (snapshot, force = false) =>
     set((state) => {
+      if (state.localDemoMode && !force) return state
       const isLazy = Boolean(snapshot.lazy)
       const subChunks: Record<string, worldModel.WorldSubChunk> = {}
       const loadedDims: Record<number, boolean> = {}
@@ -179,10 +184,94 @@ export const useWorldStore = create<WorldState>((set) => ({
         dimMachineCounts,
         loadedDims,
         loadingDim: null,
+        localDemoMode: force ? false : state.localDemoMode,
         serverTick: snapshot.serverTick ?? 0,
         tps: snapshot.tps ?? 20,
         updatedAt: snapshot.updatedAt ?? Date.now(),
         selectedDim: nextDim,
+        revision: state.revision + 1,
+      }
+    }),
+
+  enterLocalDemo: (snapshot) =>
+    set((state) => {
+      const subChunks: Record<string, worldModel.WorldSubChunk> = {}
+      const loadedDims: Record<number, boolean> = {}
+      for (const sc of snapshot.subChunks || []) {
+        subChunks[makeSubChunkKey(sc.dim, sc.cx, sc.cy, sc.cz)] = sc
+        loadedDims[sc.dim] = true
+      }
+      const machines: Record<string, worldModel.WorldMachine> = {}
+      for (const m of snapshot.machines || []) {
+        machines[m.id] = m
+        loadedDims[m.dim] = true
+      }
+      const players: Record<string, worldModel.WorldPlayer> = {}
+      for (const p of snapshot.players || []) {
+        players[p.name] = p
+      }
+      const dims = snapshot.dimensions || []
+      return {
+        dimensions: dims,
+        subChunks,
+        machines,
+        players,
+        warps: snapshot.warps || [],
+        dimChunkCounts: snapshot.dimChunkCounts ?? {},
+        dimForceCounts: snapshot.dimForceCounts ?? {},
+        dimMachineCounts: snapshot.dimMachineCounts ?? {},
+        loadedDims,
+        loadingDim: null,
+        localDemoMode: true,
+        selectedDim: dims[0]?.dim ?? 0,
+        selectedMachineId: null,
+        followPlayerName: null,
+        serverTick: snapshot.serverTick ?? 0,
+        tps: snapshot.tps ?? 20,
+        updatedAt: snapshot.updatedAt ?? Date.now(),
+        revision: state.revision + 1,
+      }
+    }),
+
+  exitLocalDemo: (liveMetaSnapshot) =>
+    set((state) => {
+      if (!liveMetaSnapshot) {
+        return {
+          localDemoMode: false,
+          subChunks: {},
+          machines: {},
+          loadedDims: {},
+          loadingDim: null,
+          selectedMachineId: null,
+          followPlayerName: null,
+          revision: state.revision + 1,
+        }
+      }
+      const players: Record<string, worldModel.WorldPlayer> = {}
+      for (const p of liveMetaSnapshot.players || []) players[p.name] = p
+      const dims = liveMetaSnapshot.dimensions || []
+      const dimChunkCounts = liveMetaSnapshot.dimChunkCounts ?? {}
+      const dimForceCounts = liveMetaSnapshot.dimForceCounts ?? {}
+      const dimMachineCounts = liveMetaSnapshot.dimMachineCounts ?? {}
+      const nextDim = pickBestDim(dims, dimChunkCounts, dimForceCounts, dimMachineCounts, players, 0)
+      return {
+        dimensions: dims,
+        subChunks: {},
+        machines: {},
+        players,
+        warps: liveMetaSnapshot.warps || [],
+        dimChunkCounts,
+        dimForceCounts,
+        dimMachineCounts,
+        loadedDims: {},
+        loadingDim: null,
+        localDemoMode: false,
+        selectedDim: nextDim,
+        selectedMachineId: null,
+        followPlayerName: null,
+        serverTick: liveMetaSnapshot.serverTick ?? 0,
+        tps: liveMetaSnapshot.tps ?? 20,
+        updatedAt: liveMetaSnapshot.updatedAt ?? Date.now(),
         revision: state.revision + 1,
       }
     }),
@@ -221,6 +310,7 @@ export const useWorldStore = create<WorldState>((set) => ({
 
   applyDelta: (delta) =>
     set((state) => {
+      if (state.localDemoMode) return state
       let subChunks = state.subChunks
       if (delta.subChunks?.length || delta.removedSubChunks?.length) {
         let changed = false

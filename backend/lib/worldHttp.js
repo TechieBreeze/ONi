@@ -134,7 +134,15 @@ export function registerWorldHttpRoutes(app, config) {
             updatedAt: snap.updatedAt,
         });
     });
-    // 2b. Fetch current 3D snapshot (optional ?dim=0, gzipped)
+    // 2b. Fetch lightweight metadata snapshot (used to restore live world after exiting local demo)
+    app.get("/api/world/meta", (req, res) => {
+        if (!isAuthorizedSync(req, config)) {
+            res.status(401).json({ ok: false, error: "Unauthorized" });
+            return;
+        }
+        res.json({ ok: true, snapshot: Global.world.getMetadataSnapshot() });
+    });
+    // 2c. Fetch current 3D snapshot (optional ?dim=0, gzipped)
     app.get("/api/world/snapshot", (req, res) => {
         if (!isAuthorizedSync(req, config)) {
             res.status(401).json({ ok: false, error: "Unauthorized" });
@@ -142,9 +150,9 @@ export function registerWorldHttpRoutes(app, config) {
         }
         const dim = req.query.dim !== undefined ? Number(req.query.dim) : undefined;
         const snapshot = Global.world.getSnapshot(Number.isFinite(dim) ? dim : undefined);
-        sendJsonCompressed(req, res, { ok: true, demoActive: Global.world.demoActive, snapshot });
+        sendJsonCompressed(req, res, { ok: true, demoActive: false, snapshot });
     });
-    // 3. Load / stop built-in GTNH 3D demo factory for immediate web testing
+    // 3. Return isolated client-local GTNH 3D demo factory snapshot (NEVER overwrites live server state or affects other devices!)
     app.post("/api/world/demo", (req, res) => {
         if (!isAuthorizedUser(req)) {
             res.status(401).json({ ok: false, error: "Unauthorized user token" });
@@ -152,14 +160,11 @@ export function registerWorldHttpRoutes(app, config) {
         }
         const action = req.body?.action || "start";
         if (action === "stop" || action === "clear") {
-            Global.world.clearAll(true);
-            logger.info("Cleared 3D world/demo scene.");
+            res.json({ ok: true, demoActive: false, localOnly: true, snapshot: Global.world.getMetadataSnapshot() });
+            return;
         }
-        else {
-            Global.world.startDemo();
-            logger.info("Started 3D demo factory.");
-        }
-        res.json({ ok: true, demoActive: Global.world.demoActive, snapshot: Global.world.getSnapshot() });
+        logger.info("Served isolated local-only 3D demo factory preview.");
+        res.json({ ok: true, demoActive: true, localOnly: true, snapshot: Global.world.getDemoSnapshot() });
     });
     // 4. Serve extracted real Minecraft + GTNH 2.9.3 texture atlas if installed in backend/data/world/
     app.get("/api/world/atlas/status", (_req, res) => {

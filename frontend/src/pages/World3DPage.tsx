@@ -50,6 +50,7 @@ export default function World3DPage() {
   const dimMachineCounts = useWorldStore((s) => s.dimMachineCounts)
   const loadedDims = useWorldStore((s) => s.loadedDims)
   const loadingDim = useWorldStore((s) => s.loadingDim)
+  const localDemoMode = useWorldStore((s) => s.localDemoMode)
   const tps = useWorldStore((s) => s.tps)
   const updatedAt = useWorldStore((s) => s.updatedAt)
   const revision = useWorldStore((s) => s.revision)
@@ -68,7 +69,8 @@ export default function World3DPage() {
   const setShaderMode = useWorldStore((s) => s.setShaderMode)
   const setTimeOfDay = useWorldStore((s) => s.setTimeOfDay)
   const setShowMachineOverlays = useWorldStore((s) => s.setShowMachineOverlays)
-  const setSnapshot = useWorldStore((s) => s.setSnapshot)
+  const enterLocalDemo = useWorldStore((s) => s.enterLocalDemo)
+  const exitLocalDemo = useWorldStore((s) => s.exitLocalDemo)
   const mergeDimData = useWorldStore((s) => s.mergeDimData)
   const setLoadingDim = useWorldStore((s) => s.setLoadingDim)
 
@@ -161,7 +163,7 @@ export default function World3DPage() {
 
   // True on-demand lazy dimension loader: fetches gzipped subchunks/machines ONLY for the currently viewed dimension!
   useEffect(() => {
-    if (!token || loadedDims[selectedDim]) return
+    if (!token || localDemoMode || loadedDims[selectedDim]) return
     let cancelled = false
     const base = resolveHttpBase(endpoint)
     setLoadingDim(selectedDim)
@@ -367,12 +369,30 @@ export default function World3DPage() {
         throw new Error(json.error || `HTTP ${res.status}`)
       }
       if (json.snapshot) {
-        setSnapshot(json.snapshot)
+        enterLocalDemo(json.snapshot)
       }
       setTimeout(() => engineRef.current?.recenterOnWorld(), 80)
-      snackbar({ message: "已加载 GTNH 示范工厂（动态模拟运行中）", autoCloseDelay: 2500 })
+      snackbar({ message: "已进入本地示范预览（不影响服务端和其他设备）", autoCloseDelay: 2800 })
     } catch (err: any) {
       snackbar({ message: `加载示范场景失败: ${err?.message || err}`, autoCloseDelay: 4000 })
+    } finally {
+      setDemoLoading(false)
+    }
+  }
+
+  const handleExitDemo = async () => {
+    setDemoLoading(true)
+    try {
+      const base = resolveHttpBase(endpoint)
+      const res = await fetch(`${base}/api/world/meta`, {
+        headers: { Authorization: `Bearer ${token}` },
+      })
+      const json = res.ok ? await res.json() : null
+      exitLocalDemo(json?.snapshot)
+      setTimeout(() => engineRef.current?.recenterOnWorld(), 200)
+      snackbar({ message: "已退回真实 GTNH 服务器世界", autoCloseDelay: 2200 })
+    } catch {
+      exitLocalDemo()
     } finally {
       setDemoLoading(false)
     }
@@ -588,14 +608,17 @@ export default function World3DPage() {
           >
             回基地
           </button>
-          <button
-            type="button"
-            disabled={demoLoading}
-            onClick={handleLoadDemo}
-            className="px-2.5 py-1 rounded-lg bg-indigo-500/85 hover:bg-indigo-400 text-white font-medium transition cursor-pointer disabled:opacity-50"
-          >
-            {demoLoading ? "加载中..." : "示范"}
-          </button>
+          {localDemoMode && (
+            <button
+              type="button"
+              disabled={demoLoading}
+              onClick={handleExitDemo}
+              className="px-2.5 py-1 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold transition cursor-pointer disabled:opacity-50"
+              title="退出本地示范预览，返回真实服务器世界"
+            >
+              {demoLoading ? "恢复中..." : "退出示范"}
+            </button>
+          )}
         </div>
       </div>
 

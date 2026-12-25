@@ -449,20 +449,30 @@ let world = {
         }
     },
 
-    applySync(payload: worldModel.WorldDelta, fromRealServer = true): {
+    getDemoSnapshot(): worldModel.WorldSnapshot {
+        const demo = buildDemoScene()
+        const now = Date.now()
+        return {
+            dimensions: demo.dimensions,
+            subChunks: demo.subChunks,
+            machines: demo.machines,
+            players: demo.players,
+            warps: demo.warps,
+            dimChunkCounts: { "0": demo.subChunks.length },
+            dimForceCounts: { "0": demo.subChunks.length },
+            dimMachineCounts: { "0": demo.machines.length },
+            lazy: false,
+            serverTick: 10000,
+            tps: 20.0,
+            updatedAt: now,
+        }
+    },
+
+    applySync(payload: worldModel.WorldDelta, _fromRealServer = true): {
         changedSubChunks: number
         machines: number
         players: number
     } {
-        let clearedDemo = false
-        if (fromRealServer) {
-            const hasDemoChunks = Array.from(this.subChunks.values()).some(sc => sc.hash.startsWith("demo-"))
-            if (this.demoActive || hasDemoChunks) {
-                this.clearAll(false)
-                clearedDemo = true
-            }
-        }
-
         const now = payload.updatedAt || Date.now()
         this.updatedAt = now
         if (typeof payload.serverTick === "number") this.serverTick = payload.serverTick
@@ -568,10 +578,8 @@ let world = {
             outDelta.dimMachineCounts = counts.dimMachineCounts
         }
 
-        const hasActiveViewers = this.demoActive || this.getActiveViewerCount() > 0
-        if (clearedDemo) {
-            wsWebBroadcast(newServerToWebMessage("DataWorldInit", this.getMetadataSnapshot()))
-        } else if (hasActiveViewers) {
+        const hasActiveViewers = this.getActiveViewerCount() > 0
+        if (hasActiveViewers) {
             wsWebBroadcast(newServerToWebMessage("DataWorldUpdate", outDelta))
         } else {
             // Nobody is currently on /world3d: only broadcast tiny metadata (skip heavy subchunks/machines)
@@ -613,94 +621,9 @@ let world = {
     },
 
     startDemo() {
-        this.stopDemo()
-        this.dimensions.clear()
-        this.subChunks.clear()
-        this.machines.clear()
-        this.players.clear()
-        this.warps.clear()
-        this.lastWarpsDigest = ""
-
-        const demo = buildDemoScene()
-        this.demoActive = true
-        demoTick = 0
-        this.applySync({
-            dimensions: demo.dimensions,
-            subChunks: demo.subChunks,
-            machines: demo.machines,
-            players: demo.players,
-            warps: demo.warps,
-            serverTick: 10000,
-            tps: 20.0,
-            updatedAt: Date.now(),
-        }, false)
-
-        // Broadcast fresh full init so newly loaded demo clears any old client chunks
-        wsWebBroadcast(newServerToWebMessage("DataWorldInit", this.getSnapshot()))
-
-        // Animate patrol players & EBF/AssLine progress every 1s so users can preview live sync
-        demoTimer = setInterval(() => {
-            if (!this.demoActive) return
-            demoTick++
-            const angle = demoTick * 0.22
-            const now = Date.now()
-            const ebf = this.machines.get("0:22:65:6")
-            const assline = this.machines.get("0:12:66:27")
-            const updatedMachines: worldModel.WorldMachine[] = []
-            if (ebf && ebf.maxProgress) {
-                ebf.progress = ((ebf.progress ?? 0) + 15) % ebf.maxProgress
-                ebf.updatedAt = now
-                updatedMachines.push({ ...ebf })
-            }
-            if (assline && assline.maxProgress) {
-                assline.progress = ((assline.progress ?? 0) + 20) % assline.maxProgress
-                assline.updatedAt = now
-                updatedMachines.push({ ...assline })
-            }
-
-            const players: worldModel.WorldPlayer[] = [
-                {
-                    name: "TechieBreeze",
-                    dim: 0,
-                    x: 15.5 + Math.cos(angle) * 5.2,
-                    y: 65.0,
-                    z: 15.5 + Math.sin(angle) * 5.2,
-                    yaw: ((-angle * 180) / Math.PI) % 360,
-                    pitch: 8,
-                    health: 20,
-                    maxHealth: 20,
-                    flying: false,
-                    sneaking: false,
-                    heldItem: "gregtech:gt.metatool.01 (Wrench)",
-                    updatedAt: now,
-                },
-                {
-                    name: "EngineerBot",
-                    dim: 0,
-                    x: 15.5 + Math.sin(angle * 0.7) * 8.0,
-                    y: 67.5 + Math.sin(angle * 1.4) * 0.6,
-                    z: 15.5 + Math.cos(angle * 0.7) * 6.5,
-                    yaw: ((angle * 120) / Math.PI) % 360,
-                    pitch: 15,
-                    health: 20,
-                    maxHealth: 20,
-                    flying: true,
-                    sneaking: false,
-                    heldItem: "appliedenergistics2:item.ToolWirelessTerminal",
-                    updatedAt: now,
-                },
-            ]
-
-            this.applySync({
-                machines: updatedMachines,
-                players,
-                serverTick: 10000 + demoTick * 20,
-                tps: 19.8 + (demoTick % 3) * 0.1,
-                updatedAt: now,
-            }, false)
-        }, 1000)
-
-        logger.info("world.startDemo", "GTNH 3D demo factory loaded.")
+        // Demo preview is strictly client-local (via getDemoSnapshot) so it NEVER wipes real server data
+        // or broadcasts to other connected devices.
+        logger.info("world.startDemo", "Served isolated client-local GTNH 3D demo snapshot.")
     },
 
     stopDemo() {
