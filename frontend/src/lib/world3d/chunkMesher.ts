@@ -318,7 +318,8 @@ function emitHollowFrame(buf: MeshBuffers, uv: FaceUV, wx: number, wy: number, w
 /**
  * Emits a GT5u pipe / cable / LogisticsPipe using the EXACT 6-bit ForgeDirection connection bitmask!
  * bit 0=-Y, 1=+Y, 2=-Z(N), 3=+Z(S), 4=-X(W), 5=+X(E)
- * For item/fluid/logistics pipes, adds flanged collars at connected ends and hollow dark openings on open ends!
+ * Side walls ALWAYS use clean solid metallic pipe texture (never black holes on perpendicular faces!).
+ * Only dead-end open tips along the pipe axis show a hollow pipe opening!
  */
 function emitPipeByMask(
   buf: MeshBuffers,
@@ -335,24 +336,25 @@ function emitPipeByMask(
   const lo = 0.5 - half
   const hi = 0.5 + half
 
-  // Center core: show hollow opening on unconnected ends of straight/dead-end item/fluid pipes
-  if (openUv) {
+  // Only show a hollow opening on the opposite axial tip of a 1-connection dead-end pipe (or all faces of a 0-conn standalone pipe)
+  // NEVER put dark open holes on the perpendicular side walls of straight/elbow/T pipes!
+  if (openUv && (connMask === 0 || (connMask & (connMask - 1)) === 0)) {
     const coreFaces: [FaceUV, FaceUV, FaceUV, FaceUV, FaceUV, FaceUV] = [
-      (connMask & 2) === 0 ? openUv : uv,  // +Y
-      (connMask & 1) === 0 ? openUv : uv,  // -Y
-      (connMask & 32) === 0 ? openUv : uv, // +X
-      (connMask & 16) === 0 ? openUv : uv, // -X
-      (connMask & 8) === 0 ? openUv : uv,  // +Z
-      (connMask & 4) === 0 ? openUv : uv,  // -Z
+      connMask === 0 || connMask === 1 ? openUv : uv,  // +Y open if standalone or connected only to -Y
+      connMask === 0 || connMask === 2 ? openUv : uv,  // -Y open if standalone or connected only to +Y
+      connMask === 0 || connMask === 16 ? openUv : uv, // +X open if standalone or connected only to -X
+      connMask === 0 || connMask === 32 ? openUv : uv, // -X open if standalone or connected only to +X
+      connMask === 0 || connMask === 4 ? openUv : uv,  // +Z open if standalone or connected only to -Z
+      connMask === 0 || connMask === 8 ? openUv : uv,  // -Z open if standalone or connected only to +Z
     ]
     emitSubBoxFaces(buf, coreFaces, false, wx, wy, wz, lo, lo, lo, hi, hi, hi)
   } else {
     emitUniformBox(buf, uv, false, wx, wy, wz, lo, lo, lo, hi, hi, hi)
   }
 
-  const cLo = Math.max(0.02, lo - 0.035)
-  const cHi = Math.min(0.98, hi + 0.035)
-  const cT = 0.06
+  const cLo = Math.max(0.02, lo - 0.025)
+  const cHi = Math.min(0.98, hi + 0.025)
+  const cT = 0.045
 
   if ((connMask & 1) !== 0) {
     emitUniformBox(buf, uv, false, wx, wy, wz, lo, 0, lo, hi, lo, hi)
@@ -515,6 +517,50 @@ function emitCrossUv(
     [uv.u0, uv.v1],
   ]
 
+  for (const q of quads) {
+    const vStart = buf.pos.length / 3
+    for (let c = 0; c < 4; c++) {
+      buf.pos.push(wx + q[c][0], wy + q[c][1], wz + q[c][2])
+      buf.norm.push(0, 1, 0)
+      buf.uv.push(uvs[c][0], uvs[c][1])
+      buf.col.push(r, g, b)
+    }
+    buf.idx.push(vStart, vStart + 1, vStart + 2, vStart, vStart + 2, vStart + 3)
+  }
+}
+
+/**
+ * Emits Minecraft's authentic '#' 4-plane crop grid (used for IC2/CropsNH crop sticks & crops
+ * so wooden crop sticks sit neatly around the 4 outer edges instead of smearing across the plant!).
+ */
+function emitCropHashGrid(
+  buf: MeshBuffers,
+  uv: FaceUV,
+  emissive: boolean,
+  wx: number,
+  wy: number,
+  wz: number,
+  inset = 0.25,
+  height = 0.95
+) {
+  const shade = emissive ? 1.1 : 0.94
+  const r = Math.min(1.2, uv.tint[0] * shade)
+  const g = Math.min(1.2, uv.tint[1] * shade)
+  const b = Math.min(1.2, uv.tint[2] * shade)
+  const lo = inset
+  const hi = 1 - inset
+  const quads: Array<[number, number, number][]> = [
+    [[0.05, 0, lo], [0.95, 0, lo], [0.95, height, lo], [0.05, height, lo]],
+    [[0.05, 0, hi], [0.95, 0, hi], [0.95, height, hi], [0.05, height, hi]],
+    [[lo, 0, 0.05], [lo, 0, 0.95], [lo, height, 0.95], [lo, height, 0.05]],
+    [[hi, 0, 0.05], [hi, 0, 0.95], [hi, height, 0.95], [hi, height, 0.05]],
+  ]
+  const uvs: [number, number][] = [
+    [uv.u0, uv.v0],
+    [uv.u1, uv.v0],
+    [uv.u1, uv.v1],
+    [uv.u0, uv.v1],
+  ]
   for (const q of quads) {
     const vStart = buf.pos.length / 3
     for (let c = 0; c < 4; c++) {
@@ -806,14 +852,24 @@ export function buildSubChunkGeometry(
           }
 
           if (tv.type === "te_faces" && tv.sides && tv.sides.length > 0) {
-            // CropsNH crossed-X sticks + growing crop sprite!
+            // CropsNH: render wooden crop sticks as 4 crisp corner wooden stakes (authentic '#' perimeter),
+            // and render the growing plant cleanly in the center with ZERO brown overlay smearing across it!
             if (tv.cross) {
               const rawLayers = tv.sides[0] || []
-              for (let li = 0; li < rawLayers.length; li++) {
-                const resolved = atlas.resolveGtLayer(rawLayers[li], 4)
-                if (resolved) {
-                  emitCrossUv(cutBuf, resolved.uv, resolved.glow, wx, wy, wz, li === 0 ? 0.16 : 0.12)
-                }
+              const plantLayer = rawLayers.length > 1 ? atlas.resolveGtLayer(rawLayers[1], 4) : null
+              if (plantLayer) {
+                // Subtle corner wooden stakes around the perimeter + lush growing crop in '#' crop grid
+                const stakeUv = atlas.getTintedMetalUv("#7c5332")
+                const st = 0.045
+                emitUniformBox(opBuf, stakeUv, false, wx, wy, wz, 0.16, 0, 0.16, 0.16 + st, 0.62, 0.16 + st)
+                emitUniformBox(opBuf, stakeUv, false, wx, wy, wz, 0.84 - st, 0, 0.16, 0.84, 0.62, 0.16 + st)
+                emitUniformBox(opBuf, stakeUv, false, wx, wy, wz, 0.16, 0, 0.84 - st, 0.16 + st, 0.62, 0.84)
+                emitUniformBox(opBuf, stakeUv, false, wx, wy, wz, 0.84 - st, 0, 0.84 - st, 0.84, 0.62, 0.84)
+                emitCropHashGrid(cutBuf, plantLayer.uv, plantLayer.glow, wx, wy, wz, 0.26, 0.96)
+              } else if (rawLayers.length > 0) {
+                // Empty crop sticks: render real cropSticks texture cleanly on '#' perimeter
+                const sticks = atlas.resolveGtLayer(rawLayers[0], 4)
+                if (sticks) emitCropHashGrid(cutBuf, sticks.uv, false, wx, wy, wz, 0.22, 0.65)
               }
               continue
             }

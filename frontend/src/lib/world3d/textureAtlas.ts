@@ -431,21 +431,22 @@ function drawProceduralTile(ctx: CanvasRenderingContext2D, name: ProcTileName, o
         const v = 216 + (n - 0.5) * 16
         setPx(x, y, v, v, v)
       } else if (name === "pipe_metal") {
-        const bevel = border ? -46 : innerBorder ? 26 : 0
-        const band = x === 7 || x === 8 || y === 7 || y === 8 ? -10 : 0
-        const v = 202 + bevel + band + (n - 0.5) * 20
+        // Clean metallic brushed pipe tile (bright interior + subtle outer rivet bevel)
+        const bevel = border ? -26 : innerBorder ? 14 : 0
+        const highlight = (x === 4 || x === 5 || y === 4 || y === 5) ? 14 : 0
+        const v = 212 + bevel + highlight + (n - 0.5) * 14
         setPx(x, y, v, v, v + 3)
       } else if (name === "pipe_open") {
-        const isHollow = x >= 3 && x <= 12 && y >= 3 && y <= 12
-        const isInnerRim = (x === 2 || x === 13 || y === 2 || y === 13) && x >= 2 && x <= 13 && y >= 2 && y <= 13
+        const isHollow = x >= 4 && x <= 11 && y >= 4 && y <= 11
+        const isInnerRim = (x === 3 || x === 12 || y === 3 || y === 12) && x >= 3 && x <= 12 && y >= 3 && y <= 12
         if (isHollow) {
-          const v = 38 + (n - 0.5) * 14
+          const v = 42 + (n - 0.5) * 12
           setPx(x, y, v, v, v + 4)
         } else if (isInnerRim) {
-          const v = 135 + (n - 0.5) * 16
+          const v = 148 + (n - 0.5) * 14
           setPx(x, y, v, v, v + 4)
         } else {
-          const v = (border ? 168 : 224) + (n - 0.5) * 18
+          const v = (border ? 178 : 222) + (n - 0.5) * 14
           setPx(x, y, v, v, v + 4)
         }
       }
@@ -653,6 +654,32 @@ export class TextureAtlasManager {
       if (iconKey.endsWith("_glow")) {
         const baseCoord = this.remoteTileCoords.get(iconKey.slice(0, -5))
         if (baseCoord) return { uv: this.rectToUv(baseCoord[0], baseCoord[1], tint), glow: true }
+      }
+      // CropsNH smart stage & cross-mod crop sprite fallback (3-stage crops, StoneLilies, Vanilla & Natura crops!)
+      const cropMatch = iconKey.match(/^cropsnh:crops\/([a-z0-9_]+)\/(\d+)$/)
+      if (cropMatch) {
+        const cName = cropMatch[1]
+        const stage = Number(cropMatch[2])
+        const tryKeys: string[] = []
+        // 1. StoneLilies live under cropsnh:crops/stonelilies/<stone>/<stage>
+        if (cName.endsWith("lily")) {
+          const stone = cName.slice(0, -4)
+          for (let s = stage; s >= 1; s--) tryKeys.push(`cropsnh:crops/stonelilies/${stone}/${s}`)
+        }
+        // 2. Vanilla & Natura crop aliases
+        if (cName === "cotton") tryKeys.push(`natura:cotton_${Math.min(5, stage + 1)}`, "natura:cotton_5")
+        else if (cName === "barley") tryKeys.push(`natura:barley_${Math.min(4, stage)}`, "natura:barley_4")
+        else if (cName === "wheat") tryKeys.push(`minecraft:wheat_stage_${Math.min(7, stage * 2 - 1)}`, "minecraft:wheat_stage_7")
+        else if (cName === "potato") tryKeys.push(`minecraft:potatoes_stage_${Math.min(3, stage - 1)}`, "minecraft:potatoes_stage_3")
+        else if (cName === "carrot") tryKeys.push(`minecraft:carrots_stage_${Math.min(3, stage - 1)}`, "minecraft:carrots_stage_3")
+        else if (cName === "netherwart") tryKeys.push(`minecraft:nether_wart_stage_${Math.min(2, stage - 1)}`, "minecraft:nether_wart_stage_2")
+        else if (cName === "reed" || cName === "sugarcane") tryKeys.push("minecraft:reeds")
+        // 3. Lower-stage fallback (many CropsNH crops like saltyRoot, papyrus, bonsaiSpruce have 3 stages instead of 4!)
+        for (let s = stage - 1; s >= 1; s--) tryKeys.push(`cropsnh:crops/${cName}/${s}`)
+        for (const k of tryKeys) {
+          const c = this.remoteTileCoords.get(k)
+          if (c) return { uv: this.rectToUv(c[0], c[1], tint), glow }
+        }
       }
       return null
     }
@@ -885,12 +912,31 @@ export class TextureAtlasManager {
         return null
       }
 
-      const top = pickFace("top", ["side"], topTint)
-      const bottom = pickFace("bottom", ["top", "side"], baseTint)
+      let top = pickFace("top", ["side"], topTint)
+      let bottom = pickFace("bottom", ["top", "side"], baseTint)
       let east = pickFace("east", ["side"], baseTint)
       let west = pickFace("west", ["side"], baseTint)
       let south = pickFace("south", ["front", "side"], baseTint)
       let north = pickFace("north", ["side"], baseTint)
+
+      // Rotate 6-way Et Futurum barrels (wooden/iron/gold/diamond/...) so lid points toward meta & 7 (0=D,1=U,2=N,3=S,4=W,5=E)
+      if (base.toLowerCase().endsWith("barrel") && top && bottom && east) {
+        const lid = top
+        const btm = bottom
+        const side = east
+        const dir = meta & 7
+        if (dir === 0) {
+          top = btm; bottom = lid; north = side; south = side; west = side; east = side
+        } else if (dir === 2) {
+          top = side; bottom = side; north = lid; south = btm; west = side; east = side
+        } else if (dir === 3) {
+          top = side; bottom = side; north = btm; south = lid; west = side; east = side
+        } else if (dir === 4) {
+          top = side; bottom = side; north = side; south = side; west = lid; east = btm
+        } else if (dir === 5) {
+          top = side; bottom = side; north = side; south = side; west = btm; east = lid
+        }
+      }
 
       // Rotate directional blocks' front face using Minecraft 1.7.10 metadata facing (2=N, 3=S, 4=W, 5=E)
       if (remoteDef.front && !remoteDef.north && !remoteDef.south && !remoteDef.east && !remoteDef.west) {

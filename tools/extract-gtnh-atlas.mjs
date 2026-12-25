@@ -732,6 +732,17 @@ function buildModdedBlockRules(texIndex, existingRules, extraBlockIds) {
   const efBarrelBot = pick(efDoms, [/^barrel_bottom$/i]) || efBarrelTop
   if (efBarrelSide) blocks["etfuturum:barrel"] = { top: efBarrelTop || efBarrelSide, bottom: efBarrelBot || efBarrelSide, side: efBarrelSide }
 
+  // Et Futurum Metal Barrels (copper, iron, silver, gold, diamond, obsidian, netherite, darksteel)
+  const metalBarrelDoms = ["etfuturum", "metalbarrels"]
+  for (const tier of ["copper", "iron", "silver", "gold", "diamond", "obsidian", "netherite", "darksteel"]) {
+    const bTop = pick(metalBarrelDoms, [new RegExp(`^(metalbarrels/)?${tier}_barrel_top$`, "i")])
+    const bSide = pick(metalBarrelDoms, [new RegExp(`^(metalbarrels/)?${tier}_barrel_side$`, "i")])
+    const bBot = pick(metalBarrelDoms, [new RegExp(`^(metalbarrels/)?${tier}_barrel_bottom$`, "i")]) || bTop
+    if (bSide) {
+      blocks[`etfuturum:${tier}_barrel`] = { top: bTop || bSide, bottom: bBot || bSide, side: bSide }
+    }
+  }
+
   // --- GregTech 5u (EXACT BlockCasings1..12 verified from GT5u bytecode) ---
   const gtDoms = ["gregtech"]
   const gtBronze = pick(gtDoms, [/^iconsets\/machine_bronze_side$/i])
@@ -1039,6 +1050,11 @@ function buildModdedBlockRules(texIndex, existingRules, extraBlockIds) {
   if (tcCraftTop && tcCraftSide) {
     blocks["TConstruct:CraftingStation"] = { top: tcCraftTop, bottom: tcCraftSide, side: tcCraftSide }
   }
+  const tcLavaTankTop = pick(["tinker"], [/^lavatank_top$/i])
+  const tcLavaTankSide = pick(["tinker"], [/^lavatank_side$/i])
+  if (tcLavaTankSide) {
+    blocks["TConstruct:LavaTank"] = { top: tcLavaTankTop || tcLavaTankSide, bottom: tcLavaTankTop || tcLavaTankSide, side: tcLavaTankSide, cutout: true }
+  }
   const tcSlimeLeaf = pick(["tinker"], [/^slimeleaves/i]) || (texIndex.has("minecraft:leaves_oak") ? "minecraft:leaves_oak" : null)
   if (tcSlimeLeaf) blocks["TConstruct:slime.leaves"] = { all: tcSlimeLeaf, cutout: true, tint: "#4cd9c0" }
 
@@ -1108,9 +1124,28 @@ function buildModdedBlockRules(texIndex, existingRules, extraBlockIds) {
   if (rcFireFluid) blocks["Railcraft:machine.beta:6"] = { all: rcFireFluid }
   if (rcIronWall) blocks["Railcraft:machine.beta"] = { all: rcIronWall }
 
-  // --- Miscellaneous common GTNH base blocks ---
+  // --- BuildCraft Tanks & OpenBlocks Elevator/Tank & ExtraUtilities Pipes ---
+  const bcTankSide = pick(["buildcraftfactory"], [/^tankblock\/side$/i])
+  const bcTankTop = pick(["buildcraftfactory"], [/^tankblock\/topbottom$/i]) || bcTankSide
+  if (bcTankSide) {
+    blocks["BuildCraft|Factory:tankBlock"] = { top: bcTankTop, bottom: bcTankTop, side: bcTankSide, cutout: true }
+  }
+  const obElev = pick(["openblocks"], [/^elevator$/i])
+  const obElevRot = pick(["openblocks"], [/^elevator_rot$/i]) || obElev
+  const obTank = pick(["openblocks"], [/^tank$/i])
+  if (obElev) {
+    blocks["OpenBlocks:elevator"] = { all: obElev }
+    for (let i = 0; i < 16; i++) {
+      blocks[`OpenBlocks:elevator:${i}`] = i === 0 ? { all: obElev } : { all: obElev, tint: DYE_HEX[i] }
+    }
+  }
+  if (obElevRot) blocks["OpenBlocks:elevator_rotating"] = { all: obElevRot }
+  if (obTank) blocks["OpenBlocks:tank"] = { all: obTank, cutout: true }
+
+  const euPipe = pick(["extrautils"], [/^pipes$/i])
+  if (euPipe) blocks["ExtraUtilities:pipes"] = { all: euPipe }
+
   if (texIndex.has("minecraft:glass")) {
-    blocks["BuildCraft|Factory:tankBlock"] = { all: "minecraft:glass", transparent: true }
     blocks["Thaumcraft:blockJar"] = { all: "minecraft:glass", transparent: true }
   }
   if (texIndex.has("minecraft:stonebrick")) blocks["EnderIO:blockReservoir"] = { all: "minecraft:stonebrick" }
@@ -1118,7 +1153,6 @@ function buildModdedBlockRules(texIndex, existingRules, extraBlockIds) {
   if (texIndex.has("minecraft:farmland_wet")) blocks["RandomThings:fertilizedDirt_tilled"] = { top: "minecraft:farmland_wet", bottom: "minecraft:dirt", side: "minecraft:dirt" }
   if (texIndex.has("minecraft:end_stone")) blocks["Botania:endStoneBrick"] = { all: "minecraft:end_stone" }
   if (texIndex.has("minecraft:wool_colored_white")) {
-    blocks["OpenBlocks:elevator"] = { all: "minecraft:wool_colored_white" }
     blocks["cookingforblockheads:white_kitchen_floor"] = { all: "minecraft:wool_colored_white" }
   }
   if (texIndex.has("minecraft:iron_block")) blocks["Thaumcraft:blockTube"] = { all: "minecraft:iron_block" }
@@ -1488,7 +1522,7 @@ async function main() {
     validBlocks[blockId] = cleaned
   }
 
-  // Always pack ALL GT5u / GTNH addon iconset + basicmachines overlays + Forestry wood/leaves + CropsNH crops + IronChest!
+  // Always pack ALL GT5u / GTNH addon iconset + basicmachines overlays + Forestry wood/leaves + CropsNH crops + IronChest + Natura crops + OpenBlocks + MetalBarrels!
   for (const k of texIndex.keys()) {
     const mustKeep =
       (k.includes(":iconsets/") && !k.includes("_glow")) ||
@@ -1496,7 +1530,12 @@ async function main() {
       k.startsWith("forestry:wood/") ||
       k.startsWith("forestry:leaves/") ||
       k.startsWith("cropsnh:") ||
-      k.startsWith("ironchest:")
+      k.startsWith("ironchest:") ||
+      k.startsWith("openblocks:") ||
+      k.startsWith("buildcraftfactory:") ||
+      k.startsWith("metalbarrels:") ||
+      k.startsWith("etfuturum:metalbarrels/") ||
+      /^natura:(barley|cotton)_\d+$/.test(k)
     if (mustKeep && usedTileKeys.size < args.maxTiles) {
       usedTileKeys.add(k)
     }
