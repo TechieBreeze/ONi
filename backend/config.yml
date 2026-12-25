@@ -6,8 +6,8 @@ log_level: INFO
 ## Oni 端口 [ 1024 - 65535 ]
 port: 5600
 
-## MC 服务器地址
-mc_server_ip: gtnh.akyuu.cn
+## MC 服务器地址（留空则跳过状态轮询，填入你的 GTNH 面板服地址如 play.example.com:25565）
+mc_server_ip: ""
 
 ## MC 服务器状态更新间隔 [ 秒 ]
 mc_server_status_update_interval: 60
@@ -17,3 +17,6 @@ debug: true
 
 ## 数据自动保存间隔 [ 秒 ]
 data_auto_save_interval: 60
+
+## OC 长轮询超时时间 [ 毫秒 ]（建议小于 Nginx/Caddy read_timeout）
+oc_poll_timeout_ms: 25000

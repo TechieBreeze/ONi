@@ -52,14 +52,14 @@ export default function LoginDialog() {
       </div>
       <mdui-text-field
         ref={endpointRef}
-        helper="示例：localhost:5600 或 oni.akyuu.cn"
+        helper="示例：localhost:5600 或 oni.example.com（HTTPS 页面自动使用 WSS）"
         icon="dns"
         required
         clearable
         id="dialog-login-input-endpoint"
         label="后端地址"
         className="mb-2"
-        value={endpoint}
+        value={endpoint || window.location.host}
       ></mdui-text-field>
       <mdui-text-field
         ref={tokenRef}

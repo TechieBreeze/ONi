@@ -27,7 +27,20 @@ export function useWebSocket() {
       return
     }
 
-    const session = new WebSocket("ws://" + endpoint + "/ws/web")
+    const rawEndpoint = endpoint.trim().replace(/\/+$/, "")
+    let wsUrl: string
+    if (rawEndpoint.startsWith("ws://") || rawEndpoint.startsWith("wss://")) {
+      wsUrl = rawEndpoint + "/ws/web"
+    } else if (rawEndpoint.startsWith("https://")) {
+      wsUrl = "wss://" + rawEndpoint.slice("https://".length) + "/ws/web"
+    } else if (rawEndpoint.startsWith("http://")) {
+      wsUrl = "ws://" + rawEndpoint.slice("http://".length) + "/ws/web"
+    } else {
+      const proto = window.location.protocol === "https:" ? "wss://" : "ws://"
+      wsUrl = proto + rawEndpoint + "/ws/web"
+    }
+
+    const session = new WebSocket(wsUrl)
     useWebSocketStore.getState().setSession(session)
 
     let errorHandled = false // Prevent duplicate handling

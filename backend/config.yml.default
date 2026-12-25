@@ -3,14 +3,20 @@
 ## 日志等级 [ TRACE | DEBUG | INFO | WARNING | ERROR | FATAL ]
 log_level: INFO
 
-## Oni 端口 [ 1024 - 65535 ]
+## Oni 端口 [ 1024 - 65535 ]（单端口同时承载前端、WebSocket 与 OC HTTP/HTTPS API）
 port: 5600
 
-## MC 服务器地址
-mc_server_ip: 127.0.0.1:25565
+## MC 服务器地址（留空则跳过状态轮询）
+mc_server_ip: ""
 
 ## MC 服务器状态更新间隔 [ 秒 ]
-mc_server_status_update_interval: 30
+mc_server_status_update_interval: 60
 
 ## 调试模式
 debug: false
+
+## 数据自动保存间隔 [ 秒 ]
+data_auto_save_interval: 60
+
+## OC 长轮询超时时间 [ 毫秒 ]（建议小于反代 read_timeout，默认 25000）
+oc_poll_timeout_ms: 25000

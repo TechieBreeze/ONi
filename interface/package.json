@@ -6,7 +6,7 @@
   "type": "module",
   "scripts": {
     "test": "jest",
-    "build": "powershell -ExecutionPolicy Bypass -File ./script/generate-interface-guard.ps1 && bun ./script/generate-union.ts && tsc"
+    "build": "node ./script/build-guards.mjs && node ./script/generate-union.ts && tsc"
   },
   "devDependencies": {
     "@types/jest": "^30.0.0",
