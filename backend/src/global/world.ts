@@ -3,7 +3,7 @@ import { loggerGlobal as logger } from "../logger.js"
 import { wsWebBroadcast } from "../websocket.js"
 import { newServerToWebMessage, worldModel } from "@oni/interface"
 
-const MAX_SUBCHUNKS = 2048
+const MAX_SUBCHUNKS = 8192
 
 function subChunkKey(dim: number, cx: number, cy: number, cz: number): string {
     return `${dim}:${cx}:${cy}:${cz}`
@@ -32,6 +32,7 @@ function buildDemoScene(): {
     subChunks: worldModel.WorldSubChunk[]
     machines: worldModel.WorldMachine[]
     players: worldModel.WorldPlayer[]
+    warps: worldModel.WorldWarp[]
 } {
     // 2x1x2 subchunk industrial hall (32 x 16 x 32 blocks, cy = 4 => Y in [64..79])
     const palette = [
@@ -180,6 +181,7 @@ function buildDemoScene(): {
             cy,
             cz,
             hash: `demo-${k}-v1`,
+            forceLoaded: true,
             palette,
             rle: encodeRle(arr),
         })
@@ -324,6 +326,14 @@ function buildDemoScene(): {
         },
     ]
 
+    const warps: worldModel.WorldWarp[] = [
+        { name: "main_base", dim: 0, x: 16, y: 66, z: 16, yaw: -45, pitch: 15 },
+        { name: "lsc_power", dim: 0, x: 6, y: 68, z: 12, yaw: 180, pitch: 10 },
+        { name: "ebf_zone", dim: 0, x: 22, y: 66, z: 10, yaw: 180, pitch: 10 },
+        { name: "ae2_core", dim: 0, x: 8, y: 66, z: 17, yaw: 0, pitch: 10 },
+        { name: "assline", dim: 0, x: 18, y: 67, z: 23, yaw: 0, pitch: 12 },
+    ]
+
     return {
         dimensions: [
             { dim: 0, name: "Overworld (GTNH 示范主基地)" },
@@ -331,6 +341,7 @@ function buildDemoScene(): {
         subChunks,
         machines,
         players,
+        warps,
     }
 }
 
@@ -342,6 +353,8 @@ let world = {
     subChunks: new Map<string, worldModel.WorldSubChunk>(),
     machines: new Map<string, worldModel.WorldMachine>(),
     players: new Map<string, worldModel.WorldPlayer>(),
+    warps: new Map<string, worldModel.WorldWarp>(),
+    lastWarpsDigest: "",
     serverTick: 0,
     tps: 20.0,
     updatedAt: 0,
@@ -357,11 +370,15 @@ let world = {
         const players = Array.from(this.players.values()).filter(
             p => dimFilter === undefined || p.dim === dimFilter
         )
+        const warps = Array.from(this.warps.values())
+            .filter(w => dimFilter === undefined || w.dim === dimFilter)
+            .sort((a, b) => a.name.localeCompare(b.name))
         return {
             dimensions: Array.from(this.dimensions.values()),
             subChunks,
             machines,
             players,
+            warps,
             serverTick: this.serverTick,
             tps: this.tps,
             updatedAt: this.updatedAt,
@@ -405,7 +422,7 @@ let world = {
             for (const sc of payload.subChunks) {
                 const key = subChunkKey(sc.dim, sc.cx, sc.cy, sc.cz)
                 const prev = this.subChunks.get(key)
-                if (!prev || prev.hash !== sc.hash) {
+                if (!prev || prev.hash !== sc.hash || Boolean(prev.forceLoaded) !== Boolean(sc.forceLoaded)) {
                     // Maintain LRU order and bounded memory
                     if (prev) this.subChunks.delete(key)
                     this.subChunks.set(key, sc)
@@ -459,6 +476,21 @@ let world = {
             outDelta.players = payload.players
         }
 
+        if (payload.warps !== undefined) {
+            const sorted = [...payload.warps]
+                .filter(w => w && typeof w.name === "string" && w.name.trim())
+                .sort((a, b) => a.name.localeCompare(b.name))
+            const digest = JSON.stringify(sorted)
+            if (digest !== this.lastWarpsDigest) {
+                this.lastWarpsDigest = digest
+                this.warps.clear()
+                for (const w of sorted) {
+                    this.warps.set(w.name, w)
+                }
+                outDelta.warps = sorted
+            }
+        }
+
         if (clearedDemo) {
             wsWebBroadcast(newServerToWebMessage("DataWorldInit", this.getSnapshot()))
         } else {
@@ -478,6 +510,8 @@ let world = {
         this.subChunks.clear()
         this.machines.clear()
         this.players.clear()
+        this.warps.clear()
+        this.lastWarpsDigest = ""
         this.updatedAt = Date.now()
         if (broadcast) {
             wsWebBroadcast(newServerToWebMessage("DataWorldInit", this.getSnapshot()))
@@ -490,6 +524,8 @@ let world = {
         this.subChunks.clear()
         this.machines.clear()
         this.players.clear()
+        this.warps.clear()
+        this.lastWarpsDigest = ""
 
         const demo = buildDemoScene()
         this.demoActive = true
@@ -499,6 +535,7 @@ let world = {
             subChunks: demo.subChunks,
             machines: demo.machines,
             players: demo.players,
+            warps: demo.warps,
             serverTick: 10000,
             tps: 20.0,
             updatedAt: Date.now(),

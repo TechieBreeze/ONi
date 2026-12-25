@@ -30,6 +30,7 @@ public class MachineInspector {
     private static Class<?> gtMultiBlockClass;
     private static Method gtGetIdealStatus;
     private static Method gtGetRepairStatus;
+    private static Method mteGetLocalName;
 
     private static void ensureInit() {
         if (initialized) return;
@@ -47,6 +48,13 @@ public class MachineInspector {
             gtGetMetaTileEntity = findMethod(gtTileClass, "getMetaTileEntity");
         } catch (Throwable ignored) {
             gtTileClass = null;
+        }
+
+        try {
+            Class<?> mteInterface = Class.forName("gregtech.api.interfaces.metatileentity.IMetaTileEntity");
+            mteGetLocalName = findMethod(mteInterface, "getLocalName");
+        } catch (Throwable ignored) {
+            mteGetLocalName = null;
         }
 
         try {
@@ -126,8 +134,17 @@ public class MachineInspector {
                 return null;
             }
 
-            String name = gtGetInventoryName != null ? String.valueOf(gtGetInventoryName.invoke(te)) : mteClass;
-            if (name == null || name.isEmpty()) name = mteClass;
+            String name = null;
+            if (mteGetLocalName != null) {
+                try {
+                    Object ln = mteGetLocalName.invoke(mte);
+                    if (ln != null) name = String.valueOf(ln);
+                } catch (Throwable ignored) {}
+            }
+            if (name == null || name.isEmpty() || "null".equals(name)) {
+                name = gtGetInventoryName != null ? String.valueOf(gtGetInventoryName.invoke(te)) : mteClass;
+            }
+            if (name == null || name.isEmpty() || "null".equals(name)) name = mteClass;
 
             boolean isMulti = gtMultiBlockClass != null && gtMultiBlockClass.isInstance(mte);
             boolean active = gtIsActive != null && Boolean.TRUE.equals(gtIsActive.invoke(te));

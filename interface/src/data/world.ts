@@ -9,10 +9,22 @@ export interface WorldSubChunk {
     cy: number
     cz: number
     hash: string
+    /** True when this chunk is force-loaded (chunkloader / watched region) */
+    forceLoaded?: boolean
     /** Index 0 is always "minecraft:air"; entries are "modid:blockname:meta" */
     palette: string[]
     /** Run-length encoded [paletteIdx, count, ...] covering 4096 voxels in y*256 + z*16 + x order */
     rle: number[]
+}
+
+export interface WorldWarp {
+    name: string
+    dim: number
+    x: number
+    y: number
+    z: number
+    yaw?: number
+    pitch?: number
 }
 
 export interface WorldMachine {
@@ -57,6 +69,7 @@ export interface WorldSnapshot {
     subChunks: WorldSubChunk[]
     machines: WorldMachine[]
     players: WorldPlayer[]
+    warps?: WorldWarp[]
     serverTick?: number
     tps?: number
     updatedAt: number
@@ -69,6 +82,7 @@ export interface WorldDelta {
     machines?: WorldMachine[]
     removedMachines?: string[]
     players?: WorldPlayer[]
+    warps?: WorldWarp[]
     serverTick?: number
     tps?: number
     updatedAt: number

@@ -1,8 +1,13 @@
 import * as THREE from "three"
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js"
 import type { worldModel } from "@oni/interface"
-import type { CameraMode } from "../../stores/useWorldStore"
-import { buildSubChunkGeometry } from "./chunkMesher"
+import type { CameraMode, ShaderMode } from "../../stores/useWorldStore"
+import {
+  buildSubChunkGeometry,
+  decodeSubChunk,
+  type DecodedSubChunk,
+} from "./chunkMesher"
+import { TextureAtlasManager, type AtlasStatusInfo } from "./textureAtlas"
 
 interface ChunkRenderEntry {
   hash: string
@@ -28,6 +33,19 @@ interface PlayerRenderEntry {
 
 export interface World3DCallbacks {
   onSelectMachine: (machineId: string | null) => void
+  onPointerLockChange?: (locked: boolean) => void
+  onFlySpeedChange?: (speed: number) => void
+  onCameraCoords?: (x: number, y: number, z: number) => void
+  onAtlasStatus?: (status: AtlasStatusInfo) => void
+}
+
+function coordKey(cx: number, cy: number, cz: number): string {
+  return `${cx}:${cy}:${cz}`
+}
+
+function parseCoordKey(k: string): [number, number, number] {
+  const [cx, cy, cz] = k.split(":").map(Number)
+  return [cx, cy, cz]
 }
 
 function createNameTagSprite(text: string): THREE.Sprite {
@@ -35,11 +53,11 @@ function createNameTagSprite(text: string): THREE.Sprite {
   canvas.width = 256
   canvas.height = 64
   const ctx = canvas.getContext("2d")!
-  ctx.fillStyle = "rgba(15, 23, 42, 0.78)"
+  ctx.fillStyle = "rgba(15, 23, 42, 0.8)"
   ctx.beginPath()
   ctx.roundRect(8, 12, 240, 40, 12)
   ctx.fill()
-  ctx.strokeStyle = "rgba(56, 189, 248, 0.7)"
+  ctx.strokeStyle = "rgba(56, 189, 248, 0.75)"
   ctx.lineWidth = 2
   ctx.stroke()
   ctx.font = "bold 24px system-ui, -apple-system, sans-serif"
@@ -55,6 +73,86 @@ function createNameTagSprite(text: string): THREE.Sprite {
   return sprite
 }
 
+function createSkyDome(): {
+  mesh: THREE.Mesh
+  uniforms: {
+    uTopColor: { value: THREE.Color }
+    uHorizonColor: { value: THREE.Color }
+    uBottomColor: { value: THREE.Color }
+    uSunDir: { value: THREE.Vector3 }
+    uSunColor: { value: THREE.Color }
+    uStarIntensity: { value: number }
+  }
+} {
+  const uniforms = {
+    uTopColor: { value: new THREE.Color(0x3b82f6) },
+    uHorizonColor: { value: new THREE.Color(0xbfdbfe) },
+    uBottomColor: { value: new THREE.Color(0x1e293b) },
+    uSunDir: { value: new THREE.Vector3(0.4, 0.8, 0.4).normalize() },
+    uSunColor: { value: new THREE.Color(0xfffbeb) },
+    uStarIntensity: { value: 0.0 },
+  }
+
+  const mat = new THREE.ShaderMaterial({
+    side: THREE.BackSide,
+    depthWrite: false,
+    fog: false,
+    uniforms,
+    vertexShader: `
+      varying vec3 vWorldDir;
+      void main() {
+        vec4 worldPos = modelMatrix * vec4(position, 1.0);
+        vWorldDir = normalize(position);
+        gl_Position = projectionMatrix * viewMatrix * worldPos;
+      }
+    `,
+    fragmentShader: `
+      uniform vec3 uTopColor;
+      uniform vec3 uHorizonColor;
+      uniform vec3 uBottomColor;
+      uniform vec3 uSunDir;
+      uniform vec3 uSunColor;
+      uniform float uStarIntensity;
+      varying vec3 vWorldDir;
+
+      float hash3(vec3 p) {
+        p = fract(p * vec3(443.897, 441.423, 437.195));
+        p += dot(p, p.yzx + 19.19);
+        return fract((p.x + p.y) * p.z);
+      }
+
+      void main() {
+        vec3 dir = normalize(vWorldDir);
+        float h = dir.y;
+        vec3 col = h >= 0.0
+          ? mix(uHorizonColor, uTopColor, pow(clamp(h, 0.0, 1.0), 0.55))
+          : mix(uHorizonColor, uBottomColor, pow(clamp(-h, 0.0, 1.0), 0.45));
+
+        // Sun disc + soft atmospheric halo
+        float sunDot = max(dot(dir, normalize(uSunDir)), 0.0);
+        col += uSunColor * pow(sunDot, 220.0) * 1.15;
+        col += uSunColor * pow(sunDot, 16.0) * 0.22;
+
+        // Crisp pixelated starfield for night / Moon / space dimensions
+        if (uStarIntensity > 0.01 && h > -0.1) {
+          vec3 grid = floor(dir * 180.0);
+          float star = hash3(grid);
+          if (star > 0.9965) {
+            float bright = (star - 0.9965) / 0.0035;
+            col += vec3(0.9, 0.95, 1.0) * bright * uStarIntensity * smoothstep(-0.05, 0.2, h);
+          }
+        }
+
+        gl_FragColor = vec4(col, 1.0);
+      }
+    `,
+  })
+
+  const mesh = new THREE.Mesh(new THREE.SphereGeometry(480, 24, 16), mat)
+  mesh.frustumCulled = false
+  return { mesh, uniforms }
+}
+
 export class World3DEngine {
   private container: HTMLElement
   private renderer: THREE.WebGLRenderer
@@ -66,11 +164,22 @@ export class World3DEngine {
   private worldGroup = new THREE.Group()
   private machineGroup = new THREE.Group()
   private playerGroup = new THREE.Group()
+  private skyDome: ReturnType<typeof createSkyDome>
 
+  private hemiLight: THREE.HemisphereLight
+  private sunLight: THREE.DirectionalLight
+  private ambientLight: THREE.AmbientLight
+
+  private atlas: TextureAtlasManager
   private opaqueMat: THREE.MeshLambertMaterial
+  private cutoutMat: THREE.MeshLambertMaterial
   private transparentMat: THREE.MeshLambertMaterial
 
+  private currentDim = 0
+  private decodedChunks = new Map<string, DecodedSubChunk>()
   private chunkEntries = new Map<string, ChunkRenderEntry>()
+  private dirtyCoords = new Set<string>()
+
   private machineEntries = new Map<string, MachineRenderEntry>()
   private playerEntries = new Map<string, PlayerRenderEntry>()
 
@@ -78,22 +187,28 @@ export class World3DEngine {
   private pointer = new THREE.Vector2()
   private callbacks: World3DCallbacks
 
-  private cameraMode: CameraMode = "orbit"
+  private cameraMode: CameraMode = "fly"
+  private shaderMode: ShaderMode = "standard"
+  private timeOfDay = 11.5
   private selectedMachineId: string | null = null
   private followPlayerName: string | null = null
 
-  // Free-fly camera state
+  // Vanilla Minecraft PointerLock Free-Fly state
   private keys = new Set<string>()
-  private isRightDragging = false
+  private isPointerLocked = false
+  private isDraggingLook = false
   private pointerDownPos = { x: 0, y: 0 }
-  private flyYaw = 0
+  private flyYaw = -Math.PI * 0.25
   private flyPitch = -0.35
-  private flySpeed = 14
+  private flySpeed = 16
+  private baseFov = 68
 
   private rafId = 0
   private lastFrameTime = performance.now()
+  private lastCoordEmit = 0
   private hasAutoCentered = false
   private lastCenteredDim: number | null = null
+  private pendingWarpTeleport: worldModel.WorldWarp | null = null
 
   constructor(container: HTMLElement, callbacks: World3DCallbacks) {
     this.container = container
@@ -101,33 +216,65 @@ export class World3DEngine {
 
     this.scene = new THREE.Scene()
     this.scene.background = new THREE.Color(0x0b1120)
-    this.scene.fog = new THREE.FogExp2(0x0b1120, 0.0045)
+    this.scene.fog = new THREE.FogExp2(0x93c5fd, 0.0022)
 
     const width = Math.max(1, container.clientWidth)
     const height = Math.max(1, container.clientHeight)
 
-    this.camera = new THREE.PerspectiveCamera(60, width / height, 0.1, 600)
+    this.camera = new THREE.PerspectiveCamera(this.baseFov, width / height, 0.15, 700)
     this.camera.position.set(36, 86, 38)
 
     this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" })
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2))
     this.renderer.setSize(width, height)
+    this.renderer.shadowMap.enabled = true
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap
     container.appendChild(this.renderer.domElement)
 
-    // Lighting tailored for crisp industrial voxel clarity
-    const hemi = new THREE.HemisphereLight(0xdbeafe, 0x1e293b, 0.95)
-    this.scene.add(hemi)
-    const dir = new THREE.DirectionalLight(0xffffff, 0.75)
-    dir.position.set(60, 120, 45)
-    this.scene.add(dir)
+    // Procedural Sky Dome (follows camera)
+    this.skyDome = createSkyDome()
+    this.scene.add(this.skyDome.mesh)
 
+    // Lights
+    this.ambientLight = new THREE.AmbientLight(0xffffff, 0.35)
+    this.scene.add(this.ambientLight)
+
+    this.hemiLight = new THREE.HemisphereLight(0xdbeafe, 0x334155, 0.72)
+    this.scene.add(this.hemiLight)
+
+    this.sunLight = new THREE.DirectionalLight(0xfffbeb, 0.95)
+    this.sunLight.position.set(60, 110, 45)
+    this.sunLight.castShadow = true
+    this.sunLight.shadow.mapSize.set(1024, 1024)
+    this.sunLight.shadow.camera.near = 10
+    this.sunLight.shadow.camera.far = 340
+    const d = 88
+    this.sunLight.shadow.camera.left = -d
+    this.sunLight.shadow.camera.right = d
+    this.sunLight.shadow.camera.top = d
+    this.sunLight.shadow.camera.bottom = -d
+    this.sunLight.shadow.bias = -0.0006
+    this.sunLight.shadow.normalBias = 0.035
+    this.scene.add(this.sunLight)
+    this.scene.add(this.sunLight.target)
+
+    // Texture Atlas + 3-layer materials
+    this.atlas = new TextureAtlasManager()
     this.opaqueMat = new THREE.MeshLambertMaterial({
+      map: this.atlas.texture,
       vertexColors: true,
     })
+    this.cutoutMat = new THREE.MeshLambertMaterial({
+      map: this.atlas.texture,
+      vertexColors: true,
+      alphaTest: 0.45,
+      side: THREE.DoubleSide,
+    })
     this.transparentMat = new THREE.MeshLambertMaterial({
+      map: this.atlas.texture,
       vertexColors: true,
       transparent: true,
-      opacity: 0.45,
+      opacity: 0.72,
       depthWrite: false,
       side: THREE.DoubleSide,
     })
@@ -136,24 +283,43 @@ export class World3DEngine {
     this.scene.add(this.machineGroup)
     this.scene.add(this.playerGroup)
 
-    // Subtle ground reference grid
-    const grid = new THREE.GridHelper(160, 32, 0x1e3a5f, 0x17253b)
-    grid.position.set(16, 63.95, 16)
-    this.scene.add(grid)
-
     this.orbit = new OrbitControls(this.camera, this.renderer.domElement)
     this.orbit.enableDamping = true
     this.orbit.dampingFactor = 0.08
     this.orbit.target.set(16, 66, 16)
-    this.orbit.maxDistance = 260
+    this.orbit.maxDistance = 320
+    this.orbit.enabled = false
     this.orbit.update()
 
+    this.applyAtmosphere()
     this.bindEvents()
 
     this.resizeObserver = new ResizeObserver(() => this.handleResize())
     this.resizeObserver.observe(container)
 
+    this.callbacks.onAtlasStatus?.(this.atlas.status)
+    this.callbacks.onFlySpeedChange?.(this.flySpeed)
     this.loop()
+  }
+
+  public async loadRealAtlas(httpBase: string): Promise<boolean> {
+    const ok = await this.atlas.loadRemoteAtlas(httpBase)
+    if (ok) {
+      this.opaqueMat.map = this.atlas.texture
+      this.cutoutMat.map = this.atlas.texture
+      this.transparentMat.map = this.atlas.texture
+      this.opaqueMat.needsUpdate = true
+      this.cutoutMat.needsUpdate = true
+      this.transparentMat.needsUpdate = true
+
+      // Re-decode all cached subchunks with real texture UVs and re-mesh
+      for (const [k, dec] of this.decodedChunks.entries()) {
+        this.decodedChunks.set(k, decodeSubChunk(dec.subChunk, this.atlas))
+        this.dirtyCoords.add(k)
+      }
+    }
+    this.callbacks.onAtlasStatus?.(this.atlas.status)
+    return ok
   }
 
   private bindEvents() {
@@ -165,6 +331,23 @@ export class World3DEngine {
     dom.addEventListener("wheel", this.onWheel, { passive: true })
     window.addEventListener("keydown", this.onKeyDown)
     window.addEventListener("keyup", this.onKeyUp)
+    window.addEventListener("blur", this.onWindowBlur)
+    document.addEventListener("pointerlockchange", this.onPointerLockChange)
+  }
+
+  private onPointerLockChange = () => {
+    const locked = document.pointerLockElement === this.renderer.domElement
+    this.isPointerLocked = locked
+    if (!locked) {
+      this.keys.clear()
+      this.isDraggingLook = false
+    }
+    this.callbacks.onPointerLockChange?.(locked)
+  }
+
+  private onWindowBlur = () => {
+    this.keys.clear()
+    this.isDraggingLook = false
   }
 
   private onContextMenu = (e: MouseEvent) => {
@@ -175,41 +358,67 @@ export class World3DEngine {
 
   private onPointerDown = (e: PointerEvent) => {
     this.pointerDownPos = { x: e.clientX, y: e.clientY }
-    if (this.cameraMode === "fly" && (e.button === 2 || e.button === 0)) {
-      this.isRightDragging = true
+    if (this.cameraMode === "fly") {
+      if (this.isPointerLocked) {
+        // Crosshair machine picking while in MC PointerLock mode
+        if (e.button === 0 || e.button === 2) {
+          this.pickMachineAtCenter()
+        }
+        return
+      }
+      if (e.button === 0) {
+        // Click canvas in MC mode -> enter PointerLock (with drag fallback if blocked)
+        try {
+          const req = this.renderer.domElement.requestPointerLock?.() as unknown as Promise<void> | undefined
+          if (req && typeof req.catch === "function") req.catch(() => {})
+        } catch {
+          // fallback to drag look
+        }
+        this.isDraggingLook = true
+      } else if (e.button === 2) {
+        this.isDraggingLook = true
+      }
     }
   }
 
   private onPointerMove = (e: PointerEvent) => {
-    if (this.cameraMode === "fly" && this.isRightDragging) {
-      const sensitivity = 0.004
+    if (this.cameraMode === "fly" && (this.isPointerLocked || this.isDraggingLook)) {
+      const sensitivity = this.isPointerLocked ? 0.0022 : 0.0038
       this.flyYaw -= e.movementX * sensitivity
-      this.flyPitch = Math.max(-Math.PI / 2 + 0.05, Math.min(Math.PI / 2 - 0.05, this.flyPitch - e.movementY * sensitivity))
+      this.flyPitch = Math.max(
+        -Math.PI / 2 + 0.02,
+        Math.min(Math.PI / 2 - 0.02, this.flyPitch - e.movementY * sensitivity)
+      )
       this.applyFlyRotation()
     }
   }
 
   private onPointerUp = (e: PointerEvent) => {
-    if (this.isRightDragging) {
-      this.isRightDragging = false
+    if (this.isDraggingLook) {
+      this.isDraggingLook = false
     }
-    // Treat tiny drag (< 5px) on left-click as machine selection raycast
+    if (this.isPointerLocked) return
     const dist = Math.hypot(e.clientX - this.pointerDownPos.x, e.clientY - this.pointerDownPos.y)
-    if (e.button === 0 && dist < 5) {
+    if (e.button === 0 && dist < 5 && this.cameraMode === "orbit") {
       this.pickMachineAt(e.clientX, e.clientY)
     }
   }
 
   private onWheel = (e: WheelEvent) => {
     if (this.cameraMode === "fly") {
-      this.flySpeed = Math.max(3, Math.min(80, this.flySpeed * (e.deltaY < 0 ? 1.15 : 0.87)))
+      this.flySpeed = Math.round(
+        Math.max(4, Math.min(80, this.flySpeed * (e.deltaY < 0 ? 1.16 : 0.86))) * 10
+      ) / 10
+      this.callbacks.onFlySpeedChange?.(this.flySpeed)
     }
   }
 
   private onKeyDown = (e: KeyboardEvent) => {
-    // Ignore typing inside input elements
     const tag = (e.target as HTMLElement | null)?.tagName
-    if (tag === "INPUT" || tag === "TEXTAREA") return
+    if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return
+    if (this.cameraMode === "fly" && (e.code === "Space" || e.code === "ArrowUp" || e.code === "ArrowDown")) {
+      e.preventDefault()
+    }
     this.keys.add(e.code)
   }
 
@@ -225,14 +434,167 @@ export class World3DEngine {
   public setCameraMode(mode: CameraMode) {
     this.cameraMode = mode
     this.orbit.enabled = mode === "orbit"
-    if (mode === "fly") {
+    if (mode === "orbit") {
+      if (document.pointerLockElement === this.renderer.domElement) {
+        document.exitPointerLock?.()
+      }
+      const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(this.camera.quaternion)
+      this.orbit.target.copy(this.camera.position).addScaledVector(forward, 14)
+      this.orbit.update()
+    } else {
       const euler = new THREE.Euler().setFromQuaternion(this.camera.quaternion, "YXZ")
       this.flyYaw = euler.y
       this.flyPitch = euler.x
+    }
+  }
+
+  public setShaderMode(mode: ShaderMode) {
+    if (this.shaderMode === mode) return
+    const prevAo = this.shaderMode !== "off"
+    const nextAo = mode !== "off"
+    this.shaderMode = mode
+
+    const shadowsOn = mode !== "off"
+    this.renderer.shadowMap.enabled = shadowsOn
+    this.sunLight.castShadow = shadowsOn
+
+    const mapSize = mode === "high" ? 2048 : 1024
+    if (this.sunLight.shadow.mapSize.width !== mapSize) {
+      this.sunLight.shadow.mapSize.set(mapSize, mapSize)
+      if (this.sunLight.shadow.map) {
+        this.sunLight.shadow.map.dispose()
+        this.sunLight.shadow.map = null
+      }
+    }
+
+    this.renderer.toneMapping =
+      mode === "high" ? THREE.ACESFilmicToneMapping : THREE.NoToneMapping
+    this.renderer.toneMappingExposure = mode === "high" ? 1.08 : 1.0
+
+    // Toggle castShadow/receiveShadow on existing meshes
+    this.worldGroup.traverse((obj) => {
+      if (obj instanceof THREE.Mesh && obj.material !== this.transparentMat) {
+        obj.castShadow = shadowsOn
+        obj.receiveShadow = shadowsOn
+      }
+    })
+
+    this.applyAtmosphere()
+
+    // Rebuild AO shading only when crossing off <-> on
+    if (prevAo !== nextAo) {
+      for (const k of this.decodedChunks.keys()) {
+        this.dirtyCoords.add(k)
+      }
+    }
+  }
+
+  public setTimeOfDay(hour: number) {
+    this.timeOfDay = hour
+    this.applyAtmosphere()
+  }
+
+  public setShowMachineOverlays(show: boolean) {
+    this.machineGroup.visible = show
+  }
+
+  private applyAtmosphere() {
+    const dim = this.currentDim
+    const isSpace = dim === 28 || dim === 29 || dim === 30 || dim === 31 || dim === 32 || dim === 33 || dim === 35 // Galacticraft Moon/Mars/Asteroids/Space
+    const isNether = dim === -1
+    const isEnd = dim === 1
+
+    // Compute sun elevation from timeOfDay (6 = sunrise, 12 = noon, 18 = sunset, 0 = midnight)
+    const angle = ((this.timeOfDay - 6) / 24) * Math.PI * 2
+    const sunY = Math.sin(angle)
+    const sunX = Math.cos(angle) * 0.82
+    const sunZ = 0.42
+    const sunDir = new THREE.Vector3(sunX, isSpace ? Math.max(0.32, sunY) : sunY, sunZ).normalize()
+    this.skyDome.uniforms.uSunDir.value.copy(sunDir)
+
+    const daylight = Math.max(0, Math.min(1, (sunY + 0.18) / 0.72))
+    const sunsetWeight = Math.max(0, 1 - Math.abs(sunY) / 0.32)
+
+    if (this.shaderMode === "off") {
+      this.skyDome.mesh.visible = false
+      const bg = isSpace ? 0x050814 : isNether ? 0x2a1010 : isEnd ? 0x0f0a1f : 0x16243b
+      this.scene.background = new THREE.Color(bg)
+      this.scene.fog = new THREE.FogExp2(bg, 0.0014)
+      this.ambientLight.intensity = 0.78
+      this.hemiLight.intensity = 0.55
+      this.sunLight.intensity = 0.42
+      this.sunLight.color.setHex(0xffffff)
+      return
+    }
+
+    this.skyDome.mesh.visible = true
+
+    if (isSpace) {
+      this.skyDome.uniforms.uTopColor.value.setHex(0x02040a)
+      this.skyDome.uniforms.uHorizonColor.value.setHex(0x090f1f)
+      this.skyDome.uniforms.uBottomColor.value.setHex(0x020308)
+      this.skyDome.uniforms.uSunColor.value.setHex(0xf8fafc)
+      this.skyDome.uniforms.uStarIntensity.value = 1.0
+      this.scene.fog = new THREE.FogExp2(0x070c18, 0.0014)
+      this.ambientLight.intensity = this.shaderMode === "high" ? 0.3 : 0.4
+      this.hemiLight.color.setHex(0xcbd5e1)
+      this.hemiLight.groundColor.setHex(0x1e293b)
+      this.hemiLight.intensity = 0.52
+      this.sunLight.color.setHex(0xf8fafc)
+      this.sunLight.intensity = this.shaderMode === "high" ? 1.3 : 1.05
+    } else if (isNether) {
+      this.skyDome.uniforms.uTopColor.value.setHex(0x280909)
+      this.skyDome.uniforms.uHorizonColor.value.setHex(0x4c1614)
+      this.skyDome.uniforms.uBottomColor.value.setHex(0x1b0505)
+      this.skyDome.uniforms.uSunColor.value.setHex(0xf97316)
+      this.skyDome.uniforms.uStarIntensity.value = 0.0
+      this.scene.fog = new THREE.FogExp2(0x3a1110, 0.0045)
+      this.ambientLight.intensity = 0.52
+      this.hemiLight.color.setHex(0xfda4af)
+      this.hemiLight.groundColor.setHex(0x450a0a)
+      this.hemiLight.intensity = 0.55
+      this.sunLight.color.setHex(0xfb923c)
+      this.sunLight.intensity = 0.65
+    } else if (isEnd) {
+      this.skyDome.uniforms.uTopColor.value.setHex(0x090616)
+      this.skyDome.uniforms.uHorizonColor.value.setHex(0x1c1236)
+      this.skyDome.uniforms.uBottomColor.value.setHex(0x05030d)
+      this.skyDome.uniforms.uSunColor.value.setHex(0xc084fc)
+      this.skyDome.uniforms.uStarIntensity.value = 0.7
+      this.scene.fog = new THREE.FogExp2(0x140d28, 0.0024)
+      this.ambientLight.intensity = 0.5
+      this.hemiLight.color.setHex(0xd8b4fe)
+      this.hemiLight.groundColor.setHex(0x1e1b4b)
+      this.hemiLight.intensity = 0.58
+      this.sunLight.color.setHex(0xe9d5ff)
+      this.sunLight.intensity = 0.72
     } else {
-      const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(this.camera.quaternion)
-      this.orbit.target.copy(this.camera.position).addScaledVector(forward, 12)
-      this.orbit.update()
+      // Overworld / Personal World / Twilight / Normal sky
+      const topDay = new THREE.Color(this.shaderMode === "high" ? 0x2563eb : 0x3b82f6)
+      const topNight = new THREE.Color(0x050b18)
+      const horDay = new THREE.Color(0xc7e2ff)
+      const horSunset = new THREE.Color(0xfb923c)
+      const horNight = new THREE.Color(0x0f172a)
+
+      const topCol = topNight.clone().lerp(topDay, daylight)
+      const horCol = horNight.clone().lerp(horDay, daylight).lerp(horSunset, sunsetWeight * 0.62)
+      const botCol = new THREE.Color(0x0f172a).lerp(new THREE.Color(0x475569), daylight)
+
+      this.skyDome.uniforms.uTopColor.value.copy(topCol)
+      this.skyDome.uniforms.uHorizonColor.value.copy(horCol)
+      this.skyDome.uniforms.uBottomColor.value.copy(botCol)
+      this.skyDome.uniforms.uSunColor.value
+        .setHex(0xfffbeb)
+        .lerp(new THREE.Color(0xff9a44), sunsetWeight * 0.85)
+      this.skyDome.uniforms.uStarIntensity.value = Math.max(0, 1 - daylight * 1.6)
+
+      this.scene.fog = new THREE.FogExp2(horCol.getHex(), this.shaderMode === "high" ? 0.002 : 0.0016)
+      this.ambientLight.intensity = 0.24 + daylight * 0.24
+      this.hemiLight.color.copy(horCol)
+      this.hemiLight.groundColor.setHex(daylight > 0.3 ? 0x334155 : 0x0f172a)
+      this.hemiLight.intensity = 0.35 + daylight * 0.45
+      this.sunLight.color.copy(this.skyDome.uniforms.uSunColor.value)
+      this.sunLight.intensity = (this.shaderMode === "high" ? 1.25 : 0.98) * (0.18 + daylight * 0.88)
     }
   }
 
@@ -244,9 +606,9 @@ export class World3DEngine {
     this.followPlayerName = name
   }
 
-  public focusPoint(x: number, y: number, z: number, distance = 14) {
+  public focusPoint(x: number, y: number, z: number, distance = 16) {
     this.orbit.target.set(x + 0.5, y + 0.5, z + 0.5)
-    this.camera.position.set(x + distance * 0.75, y + distance * 0.65, z + distance * 0.75)
+    this.camera.position.set(x + distance * 0.72, y + distance * 0.58, z + distance * 0.72)
     this.camera.lookAt(this.orbit.target)
     const euler = new THREE.Euler().setFromQuaternion(this.camera.quaternion, "YXZ")
     this.flyYaw = euler.y
@@ -254,33 +616,150 @@ export class World3DEngine {
     this.orbit.update()
   }
 
+  public teleportToWarp(warp: worldModel.WorldWarp) {
+    if (warp.dim !== this.currentDim) {
+      // Queue teleport until dimension switch completes in syncState
+      this.pendingWarpTeleport = warp
+      return
+    }
+    this.applyWarpPosition(warp)
+  }
+
+  private applyWarpPosition(warp: worldModel.WorldWarp) {
+    this.pendingWarpTeleport = null
+    this.hasAutoCentered = true
+    const eyeY = warp.y + 2.6
+    this.camera.position.set(warp.x + 0.5, eyeY, warp.z + 0.5)
+    if (typeof warp.yaw === "number" && Number.isFinite(warp.yaw)) {
+      // MC yaw: 0=+Z (south), 90=-X (west), 180=-Z (north), -90=+X (east)
+      // Three.js camera looks down -Z when yaw=0
+      this.flyYaw = ((-warp.yaw * Math.PI) / 180) + Math.PI
+      this.flyPitch =
+        typeof warp.pitch === "number" && Number.isFinite(warp.pitch)
+          ? Math.max(-1.4, Math.min(1.4, (-warp.pitch * Math.PI) / 180))
+          : -0.18
+      this.applyFlyRotation()
+      const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(this.camera.quaternion)
+      this.orbit.target.copy(this.camera.position).addScaledVector(forward, 12)
+      this.orbit.update()
+    } else {
+      this.focusPoint(warp.x, warp.y + 1, warp.z, 12)
+    }
+  }
+
+  /**
+   * Smart default camera placement:
+   * 1. Highest-density cluster of Force-Loaded chunks (true surface Y)
+   * 2. Highest-density cluster of machines (if no forceLoaded tag yet)
+   * 3. Online player in current dimension
+   * 4. Highest-density cluster of all loaded chunks
+   */
   public recenterOnWorld() {
-    if (this.playerEntries.size > 0) {
-      const first = this.playerEntries.values().next().value
-      if (first) {
-        this.focusPoint(first.targetPos.x, first.targetPos.y + 1, first.targetPos.z, 18)
-        return
+    // Build column map (cx, cz) -> { forceLoaded, maxSurfaceY, hasMachine }
+    interface ColInfo {
+      cx: number
+      cz: number
+      forceLoaded: boolean
+      maxSurfaceY: number
+      machineCount: number
+    }
+    const cols = new Map<string, ColInfo>()
+
+    for (const dec of this.decodedChunks.values()) {
+      const sc = dec.subChunk
+      const ck = `${sc.cx}:${sc.cz}`
+      const surfaceY = dec.highestNonAirY >= 0 ? sc.cy * 16 + dec.highestNonAirY + 1 : sc.cy * 16
+      let col = cols.get(ck)
+      if (!col) {
+        col = {
+          cx: sc.cx,
+          cz: sc.cz,
+          forceLoaded: Boolean(sc.forceLoaded),
+          maxSurfaceY: surfaceY,
+          machineCount: 0,
+        }
+        cols.set(ck, col)
+      } else {
+        if (sc.forceLoaded) col.forceLoaded = true
+        if (surfaceY > col.maxSurfaceY) col.maxSurfaceY = surfaceY
       }
     }
-    if (this.machineEntries.size > 0) {
-      let sx = 0, sy = 0, sz = 0
-      for (const entry of this.machineEntries.values()) {
-        sx += entry.machine.x
-        sy += entry.machine.y
-        sz += entry.machine.z
+
+    for (const entry of this.machineEntries.values()) {
+      const m = entry.machine
+      const cx = Math.floor(m.x / 16)
+      const cz = Math.floor(m.z / 16)
+      const ck = `${cx}:${cz}`
+      let col = cols.get(ck)
+      if (!col) {
+        col = { cx, cz, forceLoaded: false, maxSurfaceY: m.y + 2, machineCount: 1 }
+        cols.set(ck, col)
+      } else {
+        col.machineCount++
+        if (m.y + 2 > col.maxSurfaceY) col.maxSurfaceY = m.y + 2
       }
-      const n = this.machineEntries.size
-      this.focusPoint(sx / n, sy / n, sz / n, 24)
+    }
+
+    const allCols = Array.from(cols.values())
+    const forceCols = allCols.filter((c) => c.forceLoaded)
+    const machineCols = allCols.filter((c) => c.machineCount > 0)
+
+    const pickDensestCluster = (pool: ColInfo[]): { x: number; y: number; z: number } | null => {
+      if (pool.length === 0) return null
+      let bestCol = pool[0]
+      let bestScore = -1
+      for (const a of pool) {
+        let score = 0
+        for (const b of pool) {
+          const dist = Math.max(Math.abs(a.cx - b.cx), Math.abs(a.cz - b.cz))
+          if (dist <= 4) {
+            score += (5 - dist) + (b.forceLoaded ? 4 : 0) + Math.min(8, b.machineCount * 2)
+          }
+        }
+        if (score > bestScore) {
+          bestScore = score
+          bestCol = a
+        }
+      }
+      // Compute average XZ and 75th-percentile surface Y within the winning cluster
+      let sx = 0, sz = 0, wSum = 0
+      const ys: number[] = []
+      for (const b of pool) {
+        const dist = Math.max(Math.abs(bestCol.cx - b.cx), Math.abs(bestCol.cz - b.cz))
+        if (dist <= 3) {
+          const w = 1 + b.machineCount * 0.5
+          sx += (b.cx * 16 + 8) * w
+          sz += (b.cz * 16 + 8) * w
+          wSum += w
+          ys.push(b.maxSurfaceY)
+        }
+      }
+      ys.sort((a, b) => a - b)
+      const surfaceY = ys[Math.min(ys.length - 1, Math.floor(ys.length * 0.7))] ?? 66
+      return { x: sx / Math.max(1, wSum), y: surfaceY, z: sz / Math.max(1, wSum) }
+    }
+
+    const target =
+      pickDensestCluster(forceCols) ||
+      pickDensestCluster(machineCols) ||
+      (this.playerEntries.size > 0
+        ? (() => {
+            const p = this.playerEntries.values().next().value
+            return p ? { x: p.targetPos.x, y: p.targetPos.y + 1, z: p.targetPos.z } : null
+          })()
+        : null) ||
+      pickDensestCluster(allCols)
+
+    if (target) {
+      this.focusPoint(target.x, target.y + 2, target.z, 24)
       return
     }
-    if (this.chunkEntries.size > 0) {
-      const box = new THREE.Box3().setFromObject(this.worldGroup)
-      const center = new THREE.Vector3()
-      box.getCenter(center)
-      this.focusPoint(center.x, center.y, center.z, 26)
-      return
-    }
-    this.focusPoint(16, 66, 16, 26)
+    this.focusPoint(16, 68, 16, 26)
+  }
+
+  private pickMachineAtCenter() {
+    this.pointer.set(0, 0)
+    this.raycastMachine()
   }
 
   private pickMachineAt(clientX: number, clientY: number) {
@@ -290,19 +769,36 @@ export class World3DEngine {
     }
     this.pointer.x = ((clientX - rect.left) / rect.width) * 2 - 1
     this.pointer.y = -((clientY - rect.top) / rect.height) * 2 + 1
-    this.raycaster.setFromCamera(this.pointer, this.camera)
+    this.raycastMachine()
+  }
 
+  private raycastMachine() {
+    if (!this.machineGroup.visible) return
+    this.raycaster.setFromCamera(this.pointer, this.camera)
     const pickables: THREE.Object3D[] = []
     for (const entry of this.machineEntries.values()) {
       pickables.push(entry.boxMesh, entry.beaconMesh)
     }
-
     const hits = this.raycaster.intersectObjects(pickables, false)
     if (hits.length > 0) {
       const machineId = hits[0].object.userData.machineId as string | undefined
       if (machineId) {
         this.callbacks.onSelectMachine(machineId)
-        return
+      }
+    }
+  }
+
+  private markChunkAndNeighborsDirty(cx: number, cy: number, cz: number) {
+    this.dirtyCoords.add(coordKey(cx, cy, cz))
+    const dirs = [
+      [1, 0, 0], [-1, 0, 0],
+      [0, 1, 0], [0, -1, 0],
+      [0, 0, 1], [0, 0, -1],
+    ]
+    for (const [dx, dy, dz] of dirs) {
+      const nk = coordKey(cx + dx, cy + dy, cz + dz)
+      if (this.decodedChunks.has(nk)) {
+        this.dirtyCoords.add(nk)
       }
     }
   }
@@ -313,35 +809,46 @@ export class World3DEngine {
     machines: Record<string, worldModel.WorldMachine>,
     players: Record<string, worldModel.WorldPlayer>
   ) {
-    // 1. Sync SubChunks for current dimension (hash diff avoids rebuilding unchanged chunks)
-    const activeChunkKeys = new Set<string>()
-    for (const [key, sc] of Object.entries(subChunks)) {
+    const dimChanged = this.currentDim !== selectedDim
+    if (dimChanged) {
+      this.currentDim = selectedDim
+      this.decodedChunks.clear()
+      this.dirtyCoords.clear()
+      for (const entry of this.chunkEntries.values()) {
+        this.disposeGroup(entry.group)
+        this.worldGroup.remove(entry.group)
+      }
+      this.chunkEntries.clear()
+      this.applyAtmosphere()
+    }
+
+    // 1. Sync SubChunks for current dimension (decode once, mark dirty + neighbors)
+    const activeCoords = new Set<string>()
+    for (const sc of Object.values(subChunks)) {
       if (sc.dim !== selectedDim) continue
-      activeChunkKeys.add(key)
-      const existing = this.chunkEntries.get(key)
-      if (!existing || existing.hash !== sc.hash) {
-        if (existing) {
-          this.disposeGroup(existing.group)
-          this.worldGroup.remove(existing.group)
-        }
-        const built = buildSubChunkGeometry(sc)
-        const group = new THREE.Group()
-        if (built.opaque) {
-          group.add(new THREE.Mesh(built.opaque, this.opaqueMat))
-        }
-        if (built.transparent) {
-          group.add(new THREE.Mesh(built.transparent, this.transparentMat))
-        }
-        this.worldGroup.add(group)
-        this.chunkEntries.set(key, { hash: sc.hash, group })
+      const ck = coordKey(sc.cx, sc.cy, sc.cz)
+      activeCoords.add(ck)
+      const existing = this.decodedChunks.get(ck)
+      if (!existing || existing.subChunk.hash !== sc.hash) {
+        this.decodedChunks.set(ck, decodeSubChunk(sc, this.atlas))
+        this.markChunkAndNeighborsDirty(sc.cx, sc.cy, sc.cz)
+      } else if (Boolean(existing.subChunk.forceLoaded) !== Boolean(sc.forceLoaded)) {
+        existing.subChunk = sc
       }
     }
 
-    for (const [key, entry] of this.chunkEntries.entries()) {
-      if (!activeChunkKeys.has(key)) {
-        this.disposeGroup(entry.group)
-        this.worldGroup.remove(entry.group)
-        this.chunkEntries.delete(key)
+    for (const ck of Array.from(this.decodedChunks.keys())) {
+      if (!activeCoords.has(ck)) {
+        const [cx, cy, cz] = parseCoordKey(ck)
+        this.decodedChunks.delete(ck)
+        this.dirtyCoords.delete(ck)
+        const entry = this.chunkEntries.get(ck)
+        if (entry) {
+          this.disposeGroup(entry.group)
+          this.worldGroup.remove(entry.group)
+          this.chunkEntries.delete(ck)
+        }
+        this.markChunkAndNeighborsDirty(cx, cy, cz)
       }
     }
 
@@ -361,7 +868,7 @@ export class World3DEngine {
         const boxMat = new THREE.MeshBasicMaterial({
           color: statusColor,
           transparent: true,
-          opacity: 0.22,
+          opacity: 0.2,
           depthWrite: false,
         })
         const boxMesh = new THREE.Mesh(boxGeo, boxMat)
@@ -373,10 +880,10 @@ export class World3DEngine {
         const wireMesh = new THREE.LineSegments(edges, wireMat)
         group.add(wireMesh)
 
-        const beaconGeo = new THREE.OctahedronGeometry(0.28, 0)
+        const beaconGeo = new THREE.OctahedronGeometry(0.24, 0)
         const beaconMat = new THREE.MeshBasicMaterial({ color: statusColor })
         const beaconMesh = new THREE.Mesh(beaconGeo, beaconMat)
-        beaconMesh.position.set(0, 1.2, 0)
+        beaconMesh.position.set(0, 1.15, 0)
         beaconMesh.userData.machineId = m.id
         group.add(beaconMesh)
 
@@ -405,7 +912,6 @@ export class World3DEngine {
       if (p.dim !== selectedDim) continue
       activePlayers.add(p.name)
       let entry = this.playerEntries.get(p.name)
-      // MC yaw: 0=+Z (south), 90=-X (west), 180=-Z (north), -90=+X (east)
       const yawRad = (-p.yaw * Math.PI) / 180
       const pitchRad = (p.pitch * Math.PI) / 180
 
@@ -418,6 +924,7 @@ export class World3DEngine {
           new THREE.MeshLambertMaterial({ color: 0x38bdf8 })
         )
         body.position.set(0, 0.55, 0)
+        body.castShadow = true
         group.add(body)
 
         const head = new THREE.Mesh(
@@ -425,8 +932,8 @@ export class World3DEngine {
           new THREE.MeshLambertMaterial({ color: 0xfde68a })
         )
         head.position.set(0, 1.38, 0)
+        head.castShadow = true
 
-        // Subtle view frustum cone showing where the player is looking
         const coneGeo = new THREE.ConeGeometry(0.32, 1.6, 12, 1, true)
         coneGeo.rotateX(-Math.PI / 2)
         coneGeo.translate(0, 0, 0.95)
@@ -435,7 +942,7 @@ export class World3DEngine {
           new THREE.MeshBasicMaterial({
             color: 0x38bdf8,
             transparent: true,
-            opacity: 0.26,
+            opacity: 0.24,
             side: THREE.DoubleSide,
             depthWrite: false,
           })
@@ -473,16 +980,92 @@ export class World3DEngine {
       }
     }
 
-    if (this.lastCenteredDim !== selectedDim) {
-      this.hasAutoCentered = false
-      this.lastCenteredDim = selectedDim
+    // 4. Pending Warp Teleport or Smart Auto-Center on Force-Loaded Chunks
+    if (this.pendingWarpTeleport && this.pendingWarpTeleport.dim === selectedDim) {
+      this.applyWarpPosition(this.pendingWarpTeleport)
+    } else {
+      if (this.lastCenteredDim !== selectedDim) {
+        this.hasAutoCentered = false
+        this.lastCenteredDim = selectedDim
+      }
+      if (this.decodedChunks.size === 0 && this.machineEntries.size === 0 && this.playerEntries.size === 0) {
+        this.hasAutoCentered = false
+      }
+      if (
+        !this.hasAutoCentered &&
+        (this.decodedChunks.size > 0 || this.machineEntries.size > 0 || this.playerEntries.size > 0)
+      ) {
+        this.hasAutoCentered = true
+        this.recenterOnWorld()
+      }
     }
-    if (this.chunkEntries.size === 0 && this.machineEntries.size === 0 && this.playerEntries.size === 0) {
-      this.hasAutoCentered = false
-    }
-    if (!this.hasAutoCentered && (this.chunkEntries.size > 0 || this.machineEntries.size > 0 || this.playerEntries.size > 0)) {
-      this.hasAutoCentered = true
-      this.recenterOnWorld()
+  }
+
+  /**
+   * Processes dirty chunks closest-to-camera first within a frame time budget (10ms)
+   * so massive worlds stream in seamlessly without stalling the UI thread.
+   */
+  private processDirtyChunks(budgetMs = 10) {
+    if (this.dirtyCoords.size === 0) return
+
+    const camCx = this.camera.position.x / 16
+    const camCy = this.camera.position.y / 16
+    const camCz = this.camera.position.z / 16
+
+    const sorted = Array.from(this.dirtyCoords).sort((a, b) => {
+      const [ax, ay, az] = parseCoordKey(a)
+      const [bx, by, bz] = parseCoordKey(b)
+      const da = (ax - camCx) ** 2 + (ay - camCy) ** 2 + (az - camCz) ** 2
+      const db = (bx - camCx) ** 2 + (by - camCy) ** 2 + (bz - camCz) ** 2
+      return da - db
+    })
+
+    const getNeighbor = (cx: number, cy: number, cz: number) =>
+      this.decodedChunks.get(coordKey(cx, cy, cz))
+
+    const shadowsOn = this.shaderMode !== "off"
+    const enableAO = this.shaderMode !== "off"
+    const start = performance.now()
+
+    for (const ck of sorted) {
+      this.dirtyCoords.delete(ck)
+      const decoded = this.decodedChunks.get(ck)
+      const prev = this.chunkEntries.get(ck)
+      if (prev) {
+        this.disposeGroup(prev.group)
+        this.worldGroup.remove(prev.group)
+        this.chunkEntries.delete(ck)
+      }
+      if (!decoded) continue
+
+      const built = buildSubChunkGeometry(decoded, getNeighbor, enableAO)
+      const group = new THREE.Group()
+      if (built.opaque) {
+        const mesh = new THREE.Mesh(built.opaque, this.opaqueMat)
+        mesh.castShadow = shadowsOn
+        mesh.receiveShadow = shadowsOn
+        group.add(mesh)
+      }
+      if (built.cutout) {
+        const mesh = new THREE.Mesh(built.cutout, this.cutoutMat)
+        mesh.castShadow = shadowsOn
+        mesh.receiveShadow = shadowsOn
+        group.add(mesh)
+      }
+      if (built.transparent) {
+        const mesh = new THREE.Mesh(built.transparent, this.transparentMat)
+        mesh.renderOrder = 2
+        group.add(mesh)
+      }
+
+      if (group.children.length > 0) {
+        this.worldGroup.add(group)
+        this.chunkEntries.set(ck, { hash: decoded.subChunk.hash, group })
+      }
+
+      if (performance.now() - start >= budgetMs) {
+        break
+      }
     }
   }
 
@@ -490,7 +1073,12 @@ export class World3DEngine {
     group.traverse((obj) => {
       if (obj instanceof THREE.Mesh || obj instanceof THREE.LineSegments) {
         obj.geometry?.dispose()
-        if (obj.material && obj.material !== this.opaqueMat && obj.material !== this.transparentMat) {
+        if (
+          obj.material &&
+          obj.material !== this.opaqueMat &&
+          obj.material !== this.cutoutMat &&
+          obj.material !== this.transparentMat
+        ) {
           if (Array.isArray(obj.material)) obj.material.forEach((m) => m.dispose())
           else obj.material.dispose()
         }
@@ -516,26 +1104,68 @@ export class World3DEngine {
     this.lastFrameTime = now
     const t = now * 0.001
 
-    // 1. Free-fly WASD camera movement
-    if (this.cameraMode === "fly" && this.keys.size > 0) {
-      const move = new THREE.Vector3()
-      const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(this.camera.quaternion)
-      const right = new THREE.Vector3(1, 0, 0).applyQuaternion(this.camera.quaternion)
-      const up = new THREE.Vector3(0, 1, 0)
+    // 0. Incrementally mesh dirty subchunks closest to camera
+    this.processDirtyChunks(10)
 
-      if (this.keys.has("KeyW") || this.keys.has("ArrowUp")) move.add(forward)
-      if (this.keys.has("KeyS") || this.keys.has("ArrowDown")) move.sub(forward)
-      if (this.keys.has("KeyD") || this.keys.has("ArrowRight")) move.add(right)
-      if (this.keys.has("KeyA") || this.keys.has("ArrowLeft")) move.sub(right)
-      if (this.keys.has("Space") || this.keys.has("KeyE")) move.add(up)
-      if (this.keys.has("ShiftLeft") || this.keys.has("ShiftRight") || this.keys.has("KeyQ")) move.sub(up)
+    // 1. Vanilla Minecraft-style Creative/Spectator Flight in "fly" mode
+    if (this.cameraMode === "fly") {
+      const horizMove = new THREE.Vector3()
+      // Horizontal XZ basis strictly from camera yaw (just like Minecraft!)
+      const forwardXZ = new THREE.Vector3(-Math.sin(this.flyYaw), 0, -Math.cos(this.flyYaw))
+      const rightXZ = new THREE.Vector3(Math.cos(this.flyYaw), 0, -Math.sin(this.flyYaw))
 
-      if (move.lengthSq() > 0) {
-        move.normalize().multiplyScalar(this.flySpeed * dt)
-        this.camera.position.add(move)
+      if (this.keys.has("KeyW") || this.keys.has("ArrowUp")) horizMove.add(forwardXZ)
+      if (this.keys.has("KeyS") || this.keys.has("ArrowDown")) horizMove.sub(forwardXZ)
+      if (this.keys.has("KeyD") || this.keys.has("ArrowRight")) horizMove.add(rightXZ)
+      if (this.keys.has("KeyA") || this.keys.has("ArrowLeft")) horizMove.sub(rightXZ)
+
+      let vert = 0
+      if (this.keys.has("Space")) vert += 1
+      if (this.keys.has("ShiftLeft") || this.keys.has("ShiftRight")) vert -= 1
+
+      const sprinting = this.keys.has("ControlLeft") || this.keys.has("ControlRight")
+      const mult = sprinting ? 2.25 : 1.0
+
+      if (horizMove.lengthSq() > 0) {
+        horizMove.normalize().multiplyScalar(this.flySpeed * mult * dt)
+        this.camera.position.add(horizMove)
       }
-    } else if (this.cameraMode === "orbit") {
+      if (vert !== 0) {
+        this.camera.position.y += vert * this.flySpeed * (sprinting ? 1.65 : 1.0) * dt
+      }
+
+      // Smooth MC sprint FOV widen
+      const targetFov = sprinting && horizMove.lengthSq() > 0 ? this.baseFov + 8 : this.baseFov
+      if (Math.abs(this.camera.fov - targetFov) > 0.05) {
+        this.camera.fov += (targetFov - this.camera.fov) * Math.min(1, dt * 10)
+        this.camera.updateProjectionMatrix()
+      }
+    } else {
       this.orbit.update()
+    }
+
+    // Keep Sky Dome and Shadow Camera centered near camera (snapped to 4-block grid to prevent shadow swimming)
+    this.skyDome.mesh.position.copy(this.camera.position)
+    if (this.shaderMode !== "off") {
+      const snapX = Math.round(this.camera.position.x / 4) * 4
+      const snapY = Math.round(this.camera.position.y / 4) * 4
+      const snapZ = Math.round(this.camera.position.z / 4) * 4
+      this.sunLight.target.position.set(snapX, snapY, snapZ)
+      const sunDir = this.skyDome.uniforms.uSunDir.value
+      const lightDir = sunDir.y > 0.15 ? sunDir : new THREE.Vector3(0.35, 0.85, 0.38).normalize()
+      this.sunLight.position.set(
+        snapX + lightDir.x * 130,
+        snapY + lightDir.y * 130,
+        snapZ + lightDir.z * 130
+      )
+      this.sunLight.target.updateMatrixWorld()
+    }
+
+    // Subtle water shimmer in high shader mode
+    if (this.shaderMode === "high") {
+      this.transparentMat.opacity = 0.68 + Math.sin(t * 2.2) * 0.04
+    } else {
+      this.transparentMat.opacity = 0.72
     }
 
     // 2. Smooth player interpolation + optional camera follow
@@ -543,24 +1173,39 @@ export class World3DEngine {
       entry.group.position.lerp(entry.targetPos, Math.min(1, dt * 6))
       entry.head.rotation.set(entry.targetPitchRad, entry.targetYawRad, 0, "YXZ")
       if (this.followPlayerName === name && this.cameraMode === "orbit") {
-        const target = new THREE.Vector3(entry.group.position.x, entry.group.position.y + 1.4, entry.group.position.z)
+        const target = new THREE.Vector3(
+          entry.group.position.x,
+          entry.group.position.y + 1.4,
+          entry.group.position.z
+        )
         this.orbit.target.lerp(target, Math.min(1, dt * 5))
       }
     }
 
     // 3. Animate machine status beacons & highlight selected machine
-    for (const [id, entry] of this.machineEntries.entries()) {
-      const isSelected = id === this.selectedMachineId
-      entry.beaconMesh.rotation.y = t * (entry.machine.active ? 2.4 : 0.8)
-      entry.beaconMesh.position.y = 1.2 + Math.sin(t * 3 + entry.machine.x) * 0.1
-      const scale = isSelected ? 1.45 : 1.0
-      entry.beaconMesh.scale.setScalar(scale)
-      const boxMat = entry.boxMesh.material as THREE.MeshBasicMaterial
-      if (entry.machine.hasError) {
-        boxMat.opacity = 0.25 + Math.abs(Math.sin(t * 5)) * 0.35
-      } else {
-        boxMat.opacity = isSelected ? 0.45 : entry.machine.active ? 0.22 : 0.14
+    if (this.machineGroup.visible) {
+      for (const [id, entry] of this.machineEntries.entries()) {
+        const isSelected = id === this.selectedMachineId
+        entry.beaconMesh.rotation.y = t * (entry.machine.active ? 2.4 : 0.8)
+        entry.beaconMesh.position.y = 1.15 + Math.sin(t * 3 + entry.machine.x) * 0.09
+        entry.beaconMesh.scale.setScalar(isSelected ? 1.45 : 1.0)
+        const boxMat = entry.boxMesh.material as THREE.MeshBasicMaterial
+        if (entry.machine.hasError) {
+          boxMat.opacity = 0.24 + Math.abs(Math.sin(t * 5)) * 0.34
+        } else {
+          boxMat.opacity = isSelected ? 0.44 : entry.machine.active ? 0.2 : 0.13
+        }
       }
+    }
+
+    // 4. Emit throttled XYZ coords for HUD
+    if (now - this.lastCoordEmit > 120) {
+      this.lastCoordEmit = now
+      this.callbacks.onCameraCoords?.(
+        Math.round(this.camera.position.x),
+        Math.round(this.camera.position.y),
+        Math.round(this.camera.position.z)
+      )
     }
 
     this.renderer.render(this.scene, this.camera)
@@ -577,13 +1222,22 @@ export class World3DEngine {
     dom.removeEventListener("wheel", this.onWheel)
     window.removeEventListener("keydown", this.onKeyDown)
     window.removeEventListener("keyup", this.onKeyUp)
+    window.removeEventListener("blur", this.onWindowBlur)
+    document.removeEventListener("pointerlockchange", this.onPointerLockChange)
+    if (document.pointerLockElement === dom) {
+      document.exitPointerLock?.()
+    }
 
     this.orbit.dispose()
     for (const entry of this.chunkEntries.values()) this.disposeGroup(entry.group)
     for (const entry of this.machineEntries.values()) this.disposeGroup(entry.group)
     for (const entry of this.playerEntries.values()) this.disposeGroup(entry.group)
+    this.skyDome.mesh.geometry.dispose()
+    ;(this.skyDome.mesh.material as THREE.Material).dispose()
     this.opaqueMat.dispose()
+    this.cutoutMat.dispose()
     this.transparentMat.dispose()
+    this.atlas.dispose()
     this.renderer.dispose()
     dom.remove()
   }

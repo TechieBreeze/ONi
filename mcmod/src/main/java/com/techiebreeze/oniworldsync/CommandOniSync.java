@@ -23,7 +23,7 @@ public class CommandOniSync extends CommandBase {
 
     @Override
     public String getCommandUsage(ICommandSender sender) {
-        return "/onisync <status|resync|toggle|reload|region add <dim> <x1> <z1> <x2> <z2>|region list|region clear>";
+        return "/onisync <status|resync|fast|toggle|reload|region add <dim> <x1> <z1> <x2> <z2>|region list|region clear>";
     }
 
     @Override
@@ -35,13 +35,22 @@ public class CommandOniSync extends CommandBase {
     public void processCommand(ICommandSender sender, String[] args) {
         if (args.length == 0 || "status".equalsIgnoreCase(args[0])) {
             reply(sender, "[ONiSync] enabled=" + config.enabled
-                + " | endpoint=" + config.endpointUrl
                 + " | sent=" + http.totalSent.get()
                 + " | failed=" + http.totalFailed.get()
                 + " | lastHTTP=" + http.lastHttpCode.get()
                 + " | cachedSubChunks=" + scheduler.getCachedSubChunkCount()
-                + " | regions=" + config.watchedRegions.size()
+                + " | forceLoaded=" + scheduler.getLastForceLoadedCount()
+                + " | warps=" + scheduler.getLastWarpCount()
+                + " | interval=" + config.chunkSyncIntervalTicks + "t"
+                + " | batch=" + config.maxSubChunksPerPush
                 + (http.lastError.isEmpty() ? "" : " | err=" + http.lastError));
+            return;
+        }
+
+        if ("fast".equalsIgnoreCase(args[0])) {
+            config.applyFastPreset();
+            scheduler.clearCache();
+            reply(sender, "[ONiSync] Applied fast sync preset (interval=20t, batch=48, radius=4, skipBuried=true) and triggered resync.");
             return;
         }
 

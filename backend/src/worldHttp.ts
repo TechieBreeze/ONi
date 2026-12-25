@@ -1,11 +1,17 @@
 import express from "express"
 import crypto from "crypto"
+import fs from "fs"
+import path from "path"
 import Global from "./global/index.js"
 import { Config } from "./interface.js"
 import { loggerServer as logger } from "./logger.js"
 import { worldModel } from "@oni/interface"
 
 const SERVER_INSTANCE_ID = crypto.randomUUID()
+
+function resolveWorldDataDir(): string {
+    return path.resolve(process.cwd(), "data/world")
+}
 
 function extractToken(req: express.Request): string | null {
     const auth = req.headers.authorization
@@ -61,6 +67,7 @@ export function registerWorldHttpRoutes(app: express.Express, config: Config): v
             machines: Array.isArray(body.machines) ? body.machines : undefined,
             removedMachines: Array.isArray(body.removedMachines) ? body.removedMachines : undefined,
             players: Array.isArray(body.players) ? body.players : undefined,
+            warps: Array.isArray(body.warps) ? body.warps : undefined,
             serverTick: typeof body.serverTick === "number" ? body.serverTick : undefined,
             tps: typeof body.tps === "number" ? body.tps : undefined,
             updatedAt: typeof body.updatedAt === "number" ? body.updatedAt : Date.now(),
@@ -101,5 +108,53 @@ export function registerWorldHttpRoutes(app: express.Express, config: Config): v
             logger.info("Started 3D demo factory.")
         }
         res.json({ ok: true, demoActive: Global.world.demoActive, snapshot: Global.world.getSnapshot() })
+    })
+
+    // 4. Serve extracted real Minecraft + GTNH 2.9.3 texture atlas if installed in backend/data/world/
+    app.get("/api/world/atlas/status", (_req, res) => {
+        const dir = resolveWorldDataDir()
+        const pngPath = path.join(dir, "atlas.png")
+        const mapPath = path.join(dir, "atlas-map.json")
+        const available = fs.existsSync(pngPath) && fs.existsSync(mapPath)
+        if (!available) {
+            res.json({ ok: true, available: false })
+            return
+        }
+        try {
+            const st = fs.statSync(pngPath)
+            const raw = JSON.parse(fs.readFileSync(mapPath, "utf8"))
+            res.json({
+                ok: true,
+                available: true,
+                atlasSize: raw.atlasSize ?? 0,
+                tileCount: raw.tileCount ?? Object.keys(raw.tiles || {}).length,
+                blockCount: Object.keys(raw.blocks || {}).length,
+                updatedAt: st.mtimeMs,
+            })
+        } catch {
+            res.json({ ok: true, available: false })
+        }
+    })
+
+    app.get("/api/world/atlas.png", (_req, res) => {
+        const pngPath = path.join(resolveWorldDataDir(), "atlas.png")
+        if (!fs.existsSync(pngPath)) {
+            res.status(404).end()
+            return
+        }
+        res.setHeader("Cache-Control", "public, max-age=300")
+        res.type("image/png")
+        res.sendFile(pngPath)
+    })
+
+    app.get("/api/world/atlas-map.json", (_req, res) => {
+        const mapPath = path.join(resolveWorldDataDir(), "atlas-map.json")
+        if (!fs.existsSync(mapPath)) {
+            res.status(404).json({ ok: false, available: false })
+            return
+        }
+        res.setHeader("Cache-Control", "public, max-age=300")
+        res.type("application/json")
+        res.sendFile(mapPath)
     })
 }

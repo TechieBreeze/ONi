@@ -32,10 +32,38 @@ public class SubChunkEncoder {
     }
 
     /**
+     * Returns true if every single one of the 4096 blocks in this 16x16x16 subchunk is
+     * non-air and a full opaque cube (early-exits immediately on first air/glass/fluid/cave block).
+     */
+    public static boolean isCompletelySolidOpaque(ExtendedBlockStorage ebs) {
+        if (ebs == null || ebs.isEmpty()) {
+            return false;
+        }
+        for (int y = 0; y < 16; y++) {
+            for (int z = 0; z < 16; z++) {
+                for (int x = 0; x < 16; x++) {
+                    Block b = ebs.getBlockByExtId(x, y, z);
+                    if (b == null || b == Blocks.air || !b.isOpaqueCube()) {
+                        return false;
+                    }
+                }
+            }
+        }
+        return true;
+    }
+
+    /**
      * Encodes a 16x16x16 ExtendedBlockStorage into ONi's palette + RLE format (y*256 + z*16 + x)
      * with a fast 32-bit FNV-1a content hash so unchanged subchunks are skipped.
      */
-    public static EncodedSubChunk encode(int dim, int cx, int cy, int cz, ExtendedBlockStorage ebs) {
+    public static EncodedSubChunk encode(
+        int dim,
+        int cx,
+        int cy,
+        int cz,
+        ExtendedBlockStorage ebs,
+        boolean forceLoaded
+    ) {
         if (ebs == null || ebs.isEmpty()) {
             return null;
         }
@@ -83,9 +111,13 @@ public class SubChunkEncoder {
             return null;
         }
 
-        // Mix palette names into hash so palette order/identity changes are always caught
+        // Mix palette names & forceLoaded flag into hash so any visual or metadata change is caught
         for (int i = 0; i < palette.size(); i++) {
             hash ^= palette.get(i).hashCode();
+            hash *= 0x01000193;
+        }
+        if (forceLoaded) {
+            hash ^= 0x5A5A5A5A;
             hash *= 0x01000193;
         }
 
@@ -96,6 +128,9 @@ public class SubChunkEncoder {
         obj.addProperty("cy", cy);
         obj.addProperty("cz", cz);
         obj.addProperty("hash", hashHex);
+        if (forceLoaded) {
+            obj.addProperty("forceLoaded", true);
+        }
 
         JsonArray palArr = new JsonArray();
         for (String p : palette) {

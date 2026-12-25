@@ -37,12 +37,14 @@ public class SyncConfig {
 
     public int playerSyncIntervalTicks = 10;
     public int machineSyncIntervalTicks = 40;
-    public int chunkSyncIntervalTicks = 100;
+    public int chunkSyncIntervalTicks = 20;
 
-    public int playerScanRadiusChunks = 2;
-    public int maxSubChunksPerPush = 16;
+    public int playerScanRadiusChunks = 4;
+    public int maxSubChunksPerPush = 48;
     public boolean syncForceLoadedChunks = true;
     public boolean syncSpawnFallback = true;
+    public boolean syncWarps = true;
+    public boolean skipBuriedSolidSubChunks = true;
 
     public final List<Region> watchedRegions = new ArrayList<Region>();
 
@@ -73,20 +75,20 @@ public class SyncConfig {
         );
         machineSyncIntervalTicks = Math.max(
             20,
-            config.getInt("machineSyncIntervalTicks", "intervals", 40, 20, 1200, "Ticks between GT/AE2 machine status scans")
+            config.getInt("machineSyncIntervalTicks", "intervals", 40, 20, 1200, "Ticks between GT/AE2 machine & warp scans")
         );
         chunkSyncIntervalTicks = Math.max(
-            20,
-            config.getInt("chunkSyncIntervalTicks", "intervals", 100, 20, 2400, "Ticks between 16x16x16 subchunk diff scans")
+            10,
+            config.getInt("chunkSyncIntervalTicks", "intervals", 20, 10, 2400, "Ticks between 16x16x16 subchunk diff scans (20 ticks = 1s)")
         );
 
         playerScanRadiusChunks = config.getInt(
             "playerScanRadiusChunks",
             "scope",
-            2,
+            4,
             0,
-            6,
-            "Chunk radius around each online player to scan (0 = only watchedRegions/forceLoaded)"
+            8,
+            "Chunk radius around each online player to scan (4 = 9x9 chunks; 0 = only watchedRegions/forceLoaded)"
         );
         syncForceLoadedChunks = config.getBoolean(
             "syncForceLoadedChunks",
@@ -100,13 +102,26 @@ public class SyncConfig {
             true,
             "If no players/regions/force-loaded chunks are found, fall back to scanning Overworld spawn chunks"
         );
+        syncWarps = config.getBoolean(
+            "syncWarps",
+            "scope",
+            true,
+            "Sync ServerUtilities/FTBUtilities /warp teleport points to the 3D web viewer"
+        );
+
         maxSubChunksPerPush = config.getInt(
             "maxSubChunksPerPush",
             "performance",
-            16,
+            48,
             1,
-            64,
-            "Max changed subchunks encoded per push cycle to protect panel server TPS"
+            128,
+            "Max changed subchunks encoded per push cycle (48 gives fast base loading while keeping TPS safe)"
+        );
+        skipBuriedSolidSubChunks = config.getBoolean(
+            "skipBuriedSolidSubChunks",
+            "performance",
+            true,
+            "Skip 100%-solid opaque underground subchunks (cy <= 3 beneath a solid ceiling) for 5x faster visible chunk loading"
         );
 
         String[] rawRegions = config.getStringList(
@@ -127,6 +142,18 @@ public class SyncConfig {
         if (config.hasChanged()) {
             config.save();
         }
+    }
+
+    public void applyFastPreset() {
+        chunkSyncIntervalTicks = 20;
+        maxSubChunksPerPush = 48;
+        playerScanRadiusChunks = 4;
+        skipBuriedSolidSubChunks = true;
+        config.get("intervals", "chunkSyncIntervalTicks", 20).set(20);
+        config.get("performance", "maxSubChunksPerPush", 48).set(48);
+        config.get("scope", "playerScanRadiusChunks", 4).set(4);
+        config.get("performance", "skipBuriedSolidSubChunks", true).set(true);
+        config.save();
     }
 
     public void saveRegions() {

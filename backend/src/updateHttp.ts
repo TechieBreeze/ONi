@@ -49,6 +49,8 @@ const RUNTIME_DATA_FILES = [
     "backend/data/event/event.json",
     "backend/data/redstone/redstone.json",
     "backend/data/layout/overview.json",
+    "backend/data/world/atlas.png",
+    "backend/data/world/atlas-map.json",
 ]
 
 function resolveRepoRoot(): string {
@@ -161,6 +163,8 @@ async function buildFetchCandidates(repoRoot: string, config: Config): Promise<A
     return candidates
 }
 
+let inFlightFetch: Promise<string> | null = null
+
 async function fetchOriginWithFallback(
     repoRoot: string,
     branch: string,
@@ -168,23 +172,39 @@ async function fetchOriginWithFallback(
     timeoutPerTryMs = 15_000,
     logFn?: (line: string) => void
 ): Promise<string> {
-    const candidates = await buildFetchCandidates(repoRoot, config)
-    const refspec = `refs/heads/${branch}:refs/remotes/origin/${branch}`
-    let lastErr: unknown = null
-
-    for (const c of candidates) {
-        try {
-            if (logFn) logFn(`尝试从 ${c.label} 拉取 ${branch}...`)
-            await git(repoRoot, ["-c", "http.version=HTTP/1.1", "fetch", c.url, refspec, "--quiet"], timeoutPerTryMs)
-            if (logFn) logFn(`拉取成功 (${c.label})`)
-            return c.label
-        } catch (err: any) {
-            lastErr = err
-            if (logFn) logFn(`${c.label} 拉取失败，尝试下一个源: ${err?.message || err}`)
-        }
+    if (inFlightFetch) {
+        if (logFn) logFn("等待并发 git fetch 完成...")
+        return inFlightFetch
     }
 
-    throw lastErr || new Error("All git fetch sources failed")
+    const run = (async () => {
+        const candidates = await buildFetchCandidates(repoRoot, config)
+        const refspec = `+refs/heads/${branch}:refs/remotes/origin/${branch}`
+        let lastErr: unknown = null
+
+        for (const c of candidates) {
+            try {
+                if (logFn) logFn(`尝试从 ${c.label} 拉取 ${branch}...`)
+                await git(repoRoot, ["-c", "http.version=HTTP/1.1", "fetch", c.url, refspec, "--quiet"], timeoutPerTryMs)
+                if (logFn) logFn(`拉取成功 (${c.label})`)
+                return c.label
+            } catch (err: any) {
+                lastErr = err
+                if (logFn) logFn(`${c.label} 拉取失败，尝试下一个源: ${err?.message || err}`)
+            }
+        }
+
+        throw lastErr || new Error("All git fetch sources failed")
+    })()
+
+    inFlightFetch = run
+    try {
+        return await run
+    } finally {
+        if (inFlightFetch === run) {
+            inFlightFetch = null
+        }
+    }
 }
 
 async function checkUpdates(config: Config) {
