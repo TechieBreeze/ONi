@@ -37,6 +37,7 @@ export interface AeItem {
     type: string
     amount: number
     damage?: number
+    nbt?: string
     craftable: boolean
     id: number
     display: string
@@ -45,10 +46,12 @@ export interface AeItem {
 export interface AeLevelMaintain {
     uuid: string
     enabled: boolean
+    enabledCpuList?: string[]
     list: {
         name: string
         type: string
         damage?: number
+        nbt?: string
         request: number
         amount: number
         id: number
@@ -60,7 +63,9 @@ export interface AeOrder {
     uuid: string
     taskUuid: string
     name: string
+    type?: "item" | "fluid"
     damage?: number
+    nbt?: string
     amount: number
 }
 

@@ -162,15 +162,27 @@ export declare let newServerToOcMessage: <T extends "AuthResponse" | "Task">(typ
 }> | Extract<import("../ws/server-to-oc.js").Task, {
     type: T;
 }>;
-export declare let newOcToServerMessage: <T extends "AeOrderResult" | "DataCommonSet" | "DataEventSet" | "DataEventAdd" | "AuthRequest" | "DataAeItemList" | "DataAeCpuList" | "DataBotComponent" | "Log">(type: T, ...args: messageTypeMap.IsOcMessage<Extract<import("../ws/oc-to-server.js").AuthRequest, {
+export declare let newOcToServerMessage: <T extends "AeOrderResult" | "DataCommonSet" | "DataEventSet" | "DataEventAdd" | "AuthRequest" | "DataAeItemList" | "DataAeItemsChunk" | "DataAeItemsDelta" | "DataAeCpuList" | "DataGtMachine" | "DataEu" | "DataFluid" | "DataRedstone" | "DataBotComponent" | "Log">(type: T, ...args: messageTypeMap.IsOcMessage<Extract<import("../ws/oc-to-server.js").AuthRequest, {
     type: T;
 }>> | messageTypeMap.IsOcMessage<Extract<import("../ws/oc-to-server.js").DataCommonSet, {
     type: T;
 }>> | messageTypeMap.IsOcMessage<Extract<import("../ws/oc-to-server.js").DataAeItemList, {
     type: T;
+}>> | messageTypeMap.IsOcMessage<Extract<import("../ws/oc-to-server.js").DataAeItemsChunk, {
+    type: T;
+}>> | messageTypeMap.IsOcMessage<Extract<import("../ws/oc-to-server.js").DataAeItemsDelta, {
+    type: T;
 }>> | messageTypeMap.IsOcMessage<Extract<import("../ws/oc-to-server.js").DataAeCpuList, {
     type: T;
 }>> | messageTypeMap.IsOcMessage<Extract<import("../ws/oc-to-server.js").AeOrderResult, {
+    type: T;
+}>> | messageTypeMap.IsOcMessage<Extract<import("../ws/oc-to-server.js").DataGtMachine, {
+    type: T;
+}>> | messageTypeMap.IsOcMessage<Extract<import("../ws/oc-to-server.js").DataEu, {
+    type: T;
+}>> | messageTypeMap.IsOcMessage<Extract<import("../ws/oc-to-server.js").DataFluid, {
+    type: T;
+}>> | messageTypeMap.IsOcMessage<Extract<import("../ws/oc-to-server.js").DataRedstone, {
     type: T;
 }>> | messageTypeMap.IsOcMessage<Extract<import("../ws/oc-to-server.js").DataEventAdd, {
     type: T;
@@ -186,9 +198,21 @@ export declare let newOcToServerMessage: <T extends "AeOrderResult" | "DataCommo
     type: T;
 }> | Extract<import("../ws/oc-to-server.js").DataAeItemList, {
     type: T;
+}> | Extract<import("../ws/oc-to-server.js").DataAeItemsChunk, {
+    type: T;
+}> | Extract<import("../ws/oc-to-server.js").DataAeItemsDelta, {
+    type: T;
 }> | Extract<import("../ws/oc-to-server.js").DataAeCpuList, {
     type: T;
 }> | Extract<import("../ws/oc-to-server.js").AeOrderResult, {
+    type: T;
+}> | Extract<import("../ws/oc-to-server.js").DataGtMachine, {
+    type: T;
+}> | Extract<import("../ws/oc-to-server.js").DataEu, {
+    type: T;
+}> | Extract<import("../ws/oc-to-server.js").DataFluid, {
+    type: T;
+}> | Extract<import("../ws/oc-to-server.js").DataRedstone, {
     type: T;
 }> | Extract<import("../ws/oc-to-server.js").DataEventAdd, {
     type: T;

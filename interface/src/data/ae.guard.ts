@@ -84,6 +84,8 @@ export function isAeItem(obj: unknown): obj is AeItem {
         typeof typedObj["amount"] === "number" &&
         (typeof typedObj["damage"] === "undefined" ||
             typeof typedObj["damage"] === "number") &&
+        (typeof typedObj["nbt"] === "undefined" ||
+            typeof typedObj["nbt"] === "string") &&
         typeof typedObj["craftable"] === "boolean" &&
         typeof typedObj["id"] === "number" &&
         typeof typedObj["display"] === "string"
@@ -98,6 +100,11 @@ export function isAeLevelMaintain(obj: unknown): obj is AeLevelMaintain {
             typeof typedObj === "function") &&
         typeof typedObj["uuid"] === "string" &&
         typeof typedObj["enabled"] === "boolean" &&
+        (typeof typedObj["enabledCpuList"] === "undefined" ||
+            Array.isArray(typedObj["enabledCpuList"]) &&
+            typedObj["enabledCpuList"].every((e: any) =>
+                typeof e === "string"
+            )) &&
         Array.isArray(typedObj["list"]) &&
         typedObj["list"].every((e: any) =>
             (e !== null &&
@@ -107,6 +114,8 @@ export function isAeLevelMaintain(obj: unknown): obj is AeLevelMaintain {
             typeof e["type"] === "string" &&
             (typeof e["damage"] === "undefined" ||
                 typeof e["damage"] === "number") &&
+            (typeof e["nbt"] === "undefined" ||
+                typeof e["nbt"] === "string") &&
             typeof e["request"] === "number" &&
             typeof e["amount"] === "number" &&
             typeof e["id"] === "number" &&
@@ -124,8 +133,13 @@ export function isAeOrder(obj: unknown): obj is AeOrder {
         typeof typedObj["uuid"] === "string" &&
         typeof typedObj["taskUuid"] === "string" &&
         typeof typedObj["name"] === "string" &&
+        (typeof typedObj["type"] === "undefined" ||
+            typedObj["type"] === "item" ||
+            typedObj["type"] === "fluid") &&
         (typeof typedObj["damage"] === "undefined" ||
             typeof typedObj["damage"] === "number") &&
+        (typeof typedObj["nbt"] === "undefined" ||
+            typeof typedObj["nbt"] === "string") &&
         typeof typedObj["amount"] === "number"
     )
 }

@@ -2,6 +2,7 @@ import { WebSocketServer } from "ws";
 import { loggerWebsocket as logger } from "./logger.js";
 import handler from "./handler.js";
 import { send } from "./utils.js";
+import { ocHttpBroadcast, ocHttpSendByBotUuid } from "./ocHttp.js";
 export const wssWeb = new WebSocketServer({ noServer: true });
 export const wssOc = new WebSocketServer({ noServer: true });
 let Websocket = {
@@ -50,6 +51,7 @@ export function wsOcBroadcast(message) {
             session.send(JSON.stringify(message));
         }
     });
+    ocHttpBroadcast(message);
 }
 export function wsOcSendByBotUuid(uuid, message) {
     let ok = false;
@@ -59,5 +61,8 @@ export function wsOcSendByBotUuid(uuid, message) {
             ok = true;
         }
     });
+    if (ocHttpSendByBotUuid(uuid, message)) {
+        ok = true;
+    }
     return ok;
 }

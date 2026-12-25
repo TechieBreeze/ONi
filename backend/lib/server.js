@@ -1,14 +1,29 @@
 import express from "express";
-import ejs from "ejs";
 import http from "http";
-import WebSocket from 'ws';
+import fs from "fs";
+import path from "path";
 import { wssWeb, wssOc } from "./websocket.js";
 import { loggerServer as logger } from "./logger.js";
-import { newWebToServerMessage } from "@oni/interface";
+import { registerOcHttpRoutes } from "./ocHttp.js";
+function resolveFrontendDist(config) {
+    const candidates = [
+        config.frontend_dist_path ? path.resolve(process.cwd(), config.frontend_dist_path) : null,
+        path.resolve(process.cwd(), "../frontend/dist"),
+        path.resolve(process.cwd(), "public")
+    ].filter((p) => Boolean(p));
+    for (const dir of candidates) {
+        if (fs.existsSync(path.join(dir, "index.html"))) {
+            return dir;
+        }
+    }
+    return null;
+}
 let Server = {
     init(config) {
         const app = express();
         const server = http.createServer(app);
+        app.set("trust proxy", true);
+        app.use(express.json({ limit: '50mb' }));
         server.on("upgrade", (request, socket, head) => {
             if (request.url === "/ws/web") {
                 wssWeb.handleUpgrade(request, socket, head, (ws) => {
@@ -24,41 +39,27 @@ let Server = {
                 socket.destroy();
             }
         });
-        app.get("/", (req, res) => {
-            ejs.renderFile("views/index/index.ejs", { debugMode: config.debug }, (err, str) => {
-                if (err) {
-                    logger.error(err);
-                    res.sendStatus(500);
-                }
-                else {
-                    res.send(str);
-                }
+        // Health check endpoint for reverse proxies / container orchestrators
+        app.get("/api/health", (_req, res) => {
+            res.json({ ok: true, port: config.port, uptime: process.uptime() });
+        });
+        // Register single-port OC HTTP/HTTPS transport & installer routes
+        registerOcHttpRoutes(app, config);
+        // Single-port frontend SPA static hosting
+        const frontendDist = resolveFrontendDist(config);
+        if (frontendDist) {
+            logger.info(`Serving frontend static assets from: ${frontendDist}`);
+            app.use(express.static(frontendDist));
+            app.get(/^(?!\/api\/|\/ws\/).*/, (_req, res) => {
+                res.sendFile(path.join(frontendDist, "index.html"));
             });
-        });
-        // 以 http 请求的方式上传数据，并以 ws 的格式解析
-        // 为了解决 oc websocket 大小较大的数据无法分片的问题而设计的临时解决方案
-        // {
-        //     "token": "XXX",
-        //     "data": {...}
-        // }
-        app.use(express.json({ limit: '200mb' }));
-        app.post("/api/oc/wsSend", express.json(), (req, res) => {
-            logger.trace(req.body);
-            if (Object.keys(req.body).length == 0) {
-                logger.error("/api/oc/wsSend received empty body");
-                res.sendStatus(400);
-            }
-            else {
-                const ws = new WebSocket(`ws://localhost:${config.port}/ws/oc`);
-                ws.on("open", () => {
-                    ws.send(JSON.stringify(newWebToServerMessage("AuthRequest", { token: req.body.token })));
-                    ws.send(JSON.stringify(req.body.data));
-                    ws.close();
-                });
-                res.sendStatus(200);
-            }
-        });
-        app.use(express.static("public"));
+        }
+        else {
+            logger.warn("Frontend dist directory not found. Run `npm run build` in frontend/ to enable single-port UI hosting.");
+            app.get("/", (_req, res) => {
+                res.status(503).send("ONi backend is running, but frontend/dist is not built yet.");
+            });
+        }
         server.listen(config.port, () => {
             logger.info(`ONi server started on port ${config.port}.`);
         });

@@ -5,6 +5,7 @@ import { loggerWebsocket as logger } from "./logger.js"
 import handler from "./handler.js"
 import { allMessageType } from "@oni/interface"
 import { send } from "./utils.js"
+import { ocHttpBroadcast, ocHttpSendByBotUuid } from "./ocHttp.js"
 
 export const wssWeb = new WebSocketServer({ noServer: true })
 export const wssOc = new WebSocketServer({ noServer: true })
@@ -74,6 +75,7 @@ export function wsOcBroadcast(message: allMessageType.ServerToOc) {
             session.send(JSON.stringify(message))
         }
     })
+    ocHttpBroadcast(message)
 }
 
 export function wsOcSendByBotUuid(uuid: string, message: allMessageType.ServerToOc) {
@@ -84,5 +86,8 @@ export function wsOcSendByBotUuid(uuid: string, message: allMessageType.ServerTo
             ok = true
         }
     })
+    if (ocHttpSendByBotUuid(uuid, message)) {
+        ok = true
+    }
     return ok
 }

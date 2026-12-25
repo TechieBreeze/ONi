@@ -1,6 +1,6 @@
 import { allMessageType } from "@oni/interface"
 import { loggerPerformance } from "./logger.js"
-import { SessionOc, SessionWeb } from "./interface.js"
+import { OcTransportSession, SessionWeb } from "./interface.js"
 
 export function deepEqual(obj1: any, obj2: any) {
     if (obj1 === obj2) return true
@@ -27,6 +27,6 @@ export function performanceTimer<T>(funcName: string, func: () => T): T {
     return result
 }
 
-export function send(session: SessionWeb | SessionOc, message: allMessageType.All) {
+export function send(session: SessionWeb | OcTransportSession, message: allMessageType.All) {
     session.send(JSON.stringify(message))
 }

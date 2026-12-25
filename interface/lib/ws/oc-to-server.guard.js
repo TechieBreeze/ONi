@@ -55,7 +55,74 @@ export function isDataAeItemList(obj) {
             typeof e["name"] === "string" &&
             (typeof e["damage"] === "undefined" ||
                 typeof e["damage"] === "number") &&
+            (typeof e["nbt"] === "undefined" ||
+                typeof e["nbt"] === "string") &&
+            (typeof e["label"] === "undefined" ||
+                typeof e["label"] === "string") &&
             typeof e["amount"] === "number"));
+}
+export function isDataAeItemsChunk(obj) {
+    const typedObj = obj;
+    return ((typedObj !== null &&
+        typeof typedObj === "object" ||
+        typeof typedObj === "function") &&
+        typedObj["type"] === "DataAeItemsChunk" &&
+        (typedObj["data"] !== null &&
+            typeof typedObj["data"] === "object" ||
+            typeof typedObj["data"] === "function") &&
+        typeof typedObj["data"]["uuid"] === "string" &&
+        typeof typedObj["data"]["batchId"] === "string" &&
+        typeof typedObj["data"]["chunkIndex"] === "number" &&
+        typeof typedObj["data"]["totalChunks"] === "number" &&
+        typeof typedObj["data"]["done"] === "boolean" &&
+        Array.isArray(typedObj["data"]["items"]) &&
+        typedObj["data"]["items"].every((e) => (e !== null &&
+            typeof e === "object" ||
+            typeof e === "function") &&
+            (e["type"] === "item" ||
+                e["type"] === "fluid" ||
+                e["type"] === "vis") &&
+            typeof e["craftable"] === "boolean" &&
+            typeof e["name"] === "string" &&
+            (typeof e["damage"] === "undefined" ||
+                typeof e["damage"] === "number") &&
+            (typeof e["nbt"] === "undefined" ||
+                typeof e["nbt"] === "string") &&
+            (typeof e["label"] === "undefined" ||
+                typeof e["label"] === "string") &&
+            typeof e["amount"] === "number"));
+}
+export function isDataAeItemsDelta(obj) {
+    const typedObj = obj;
+    return ((typedObj !== null &&
+        typeof typedObj === "object" ||
+        typeof typedObj === "function") &&
+        typedObj["type"] === "DataAeItemsDelta" &&
+        (typedObj["data"] !== null &&
+            typeof typedObj["data"] === "object" ||
+            typeof typedObj["data"] === "function") &&
+        typeof typedObj["data"]["uuid"] === "string" &&
+        Array.isArray(typedObj["data"]["changes"]) &&
+        typedObj["data"]["changes"].every((e) => (e !== null &&
+            typeof e === "object" ||
+            typeof e === "function") &&
+            (e["type"] === "item" ||
+                e["type"] === "fluid" ||
+                e["type"] === "vis") &&
+            (typeof e["craftable"] === "undefined" ||
+                e["craftable"] === false ||
+                e["craftable"] === true) &&
+            typeof e["name"] === "string" &&
+            (typeof e["damage"] === "undefined" ||
+                typeof e["damage"] === "number") &&
+            (typeof e["nbt"] === "undefined" ||
+                typeof e["nbt"] === "string") &&
+            (typeof e["label"] === "undefined" ||
+                typeof e["label"] === "string") &&
+            typeof e["amount"] === "number" &&
+            (typeof e["isRelative"] === "undefined" ||
+                e["isRelative"] === false ||
+                e["isRelative"] === true)));
 }
 export function isDataAeCpuList(obj) {
     const typedObj = obj;
@@ -81,8 +148,13 @@ export function isDataAeCpuList(obj) {
                     typeof e["finalOutput"] === "object" ||
                     typeof e["finalOutput"] === "function") &&
                     typeof e["finalOutput"]["name"] === "string" &&
+                    (typeof e["finalOutput"]["type"] === "undefined" ||
+                        e["finalOutput"]["type"] === "item" ||
+                        e["finalOutput"]["type"] === "fluid") &&
                     (typeof e["finalOutput"]["damage"] === "undefined" ||
                         typeof e["finalOutput"]["damage"] === "number") &&
+                    (typeof e["finalOutput"]["label"] === "undefined" ||
+                        typeof e["finalOutput"]["label"] === "string") &&
                     typeof e["finalOutput"]["amount"] === "number")));
 }
 export function isAeOrderResult(obj) {
@@ -97,6 +169,82 @@ export function isAeOrderResult(obj) {
         typeof typedObj["data"]["success"] === "boolean" &&
         typeof typedObj["data"]["taskUuid"] === "string" &&
         typeof typedObj["data"]["craftUuid"] === "string");
+}
+export function isDataGtMachine(obj) {
+    const typedObj = obj;
+    return ((typedObj !== null &&
+        typeof typedObj === "object" ||
+        typeof typedObj === "function") &&
+        typedObj["type"] === "DataGtMachine" &&
+        (typedObj["data"] !== null &&
+            typeof typedObj["data"] === "object" ||
+            typeof typedObj["data"] === "function") &&
+        typeof typedObj["data"]["taskUuid"] === "string" &&
+        Array.isArray(typedObj["data"]["machine"]) &&
+        typedObj["data"]["machine"].every((e) => (e !== null &&
+            typeof e === "object" ||
+            typeof e === "function") &&
+            typeof e["uuid"] === "string" &&
+            typeof e["name"] === "string" &&
+            (typeof e["type"] === "undefined" ||
+                typeof e["type"] === "string")));
+}
+export function isDataEu(obj) {
+    const typedObj = obj;
+    return ((typedObj !== null &&
+        typeof typedObj === "object" ||
+        typeof typedObj === "function") &&
+        typedObj["type"] === "DataEu" &&
+        (typedObj["data"] !== null &&
+            typeof typedObj["data"] === "object" ||
+            typeof typedObj["data"] === "function") &&
+        typeof typedObj["data"]["taskUuid"] === "string" &&
+        typeof typedObj["data"]["uuid"] === "string" &&
+        (typeof typedObj["data"]["targetCommonUuid"] === "undefined" ||
+            typeof typedObj["data"]["targetCommonUuid"] === "string") &&
+        typeof typedObj["data"]["EUCapacity"] === "string" &&
+        typeof typedObj["data"]["EUStorage"] === "string" &&
+        (typeof typedObj["data"]["avgIO"] === "undefined" ||
+            typeof typedObj["data"]["avgIO"] === "number"));
+}
+export function isDataFluid(obj) {
+    const typedObj = obj;
+    return ((typedObj !== null &&
+        typeof typedObj === "object" ||
+        typeof typedObj === "function") &&
+        typedObj["type"] === "DataFluid" &&
+        (typedObj["data"] !== null &&
+            typeof typedObj["data"] === "object" ||
+            typeof typedObj["data"] === "function") &&
+        typeof typedObj["data"]["taskUuid"] === "string" &&
+        (typeof typedObj["data"]["uuid"] === "undefined" ||
+            typeof typedObj["data"]["uuid"] === "string") &&
+        (typeof typedObj["data"]["targetCommonUuid"] === "undefined" ||
+            typeof typedObj["data"]["targetCommonUuid"] === "string") &&
+        Array.isArray(typedObj["data"]["fluid"]) &&
+        typedObj["data"]["fluid"].every((e) => (e !== null &&
+            typeof e === "object" ||
+            typeof e === "function") &&
+            typeof e["name"] === "string" &&
+            typeof e["capacity"] === "string" &&
+            typeof e["storage"] === "string"));
+}
+export function isDataRedstone(obj) {
+    const typedObj = obj;
+    return ((typedObj !== null &&
+        typeof typedObj === "object" ||
+        typeof typedObj === "function") &&
+        typedObj["type"] === "DataRedstone" &&
+        (typedObj["data"] !== null &&
+            typeof typedObj["data"] === "object" ||
+            typeof typedObj["data"] === "function") &&
+        typeof typedObj["data"]["taskUuid"] === "string" &&
+        (typeof typedObj["data"]["uuid"] === "undefined" ||
+            typeof typedObj["data"]["uuid"] === "string") &&
+        (typeof typedObj["data"]["targetRedstoneUuid"] === "undefined" ||
+            typeof typedObj["data"]["targetRedstoneUuid"] === "string") &&
+        typeof typedObj["data"]["allColor"] === "boolean" &&
+        typeof typedObj["data"]["allSides"] === "boolean");
 }
 export function isDataEventAdd(obj) {
     const typedObj = obj;

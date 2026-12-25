@@ -1,10 +1,20 @@
 import fs from "fs";
 import Global from "./global/index.js";
+import { resolveAeItem } from "./global/ae.js";
 import { loggerHandler as logger, loggerOcOverWs } from "./logger.js";
 import { wsOcSendByBotUuid, wsWebBroadcast } from "./websocket.js";
 import { wsBaseGuard, wsOcToServerGuard as fromOcGuard, wsWebToServerGuard as fromWebGuard } from "@oni/interface";
 import { newServerToWebMessage as toWeb, newServerToOcMessage as toOc, newGeneralMessage } from "@oni/interface";
 import { performanceTimer, send } from "./utils.js";
+function safeParseNumber(raw) {
+    if (typeof raw === "number" && Number.isFinite(raw))
+        return raw;
+    if (typeof raw !== "string")
+        return undefined;
+    const cleaned = raw.replace(/,/g, "").trim();
+    const num = Number(cleaned);
+    return Number.isFinite(num) ? num : undefined;
+}
 const handler = {
     webMessage(msg, session) {
         // 解析 JSON
@@ -95,7 +105,7 @@ const handler = {
             logger.error("OC RECEIVED INVALID MESSAGE", json);
             return;
         }
-        if (json.type != "log") {
+        if (json.type != "Log") {
             logger.trace("OC RECEIVED", json);
         }
         if (fromOcGuard.isAuthRequest(json)) {
@@ -128,12 +138,36 @@ const handler = {
                 processor.data.ae.items(json, session);
                 return;
             }
+            else if (fromOcGuard.isDataAeItemsChunk(json)) {
+                processor.data.ae.itemsChunk(json, session);
+                return;
+            }
+            else if (fromOcGuard.isDataAeItemsDelta(json)) {
+                processor.data.ae.itemsDelta(json, session);
+                return;
+            }
             else if (fromOcGuard.isDataAeCpuList(json)) {
                 processor.data.ae.cpus(json, session);
                 return;
             }
             else if (fromOcGuard.isAeOrderResult(json)) {
                 processor.ae.orderResult(json, session);
+                return;
+            }
+            else if (fromOcGuard.isDataGtMachine(json)) {
+                processor.data.gt.machine(json, session);
+                return;
+            }
+            else if (fromOcGuard.isDataEu(json)) {
+                processor.data.gt.eu(json, session);
+                return;
+            }
+            else if (fromOcGuard.isDataFluid(json)) {
+                processor.data.gt.fluid(json, session);
+                return;
+            }
+            else if (fromOcGuard.isDataRedstone(json)) {
+                processor.data.redstone(json, session);
                 return;
             }
             else if (fromOcGuard.isLog(json)) {
@@ -176,41 +210,21 @@ const processor = {
         },
         ae: {
             items(json, session) {
-                let itemList = json.data.items;
-                let _ = [];
+                let resolved = [];
                 performanceTimer("ae.itemList.set", () => {
-                    itemList = itemList.filter((item) => item.name !== "ae2fc:fluid_drop");
-                    itemList.forEach((item, index) => {
-                        if (item.type === "item" || item.type === "fluid") {
-                            let id, display;
-                            const resourceType = item.type === "item" ? Global.staticResources.itemPanelItemMap : Global.staticResources.itemPanelFluidMap;
-                            const resource = resourceType.get(item.type === "item" ? item.name + "/" + item.damage : item.name);
-                            if (resource) {
-                                id = resource.id;
-                                display = resource.display;
-                            }
-                            else {
-                                logger.warn(`${item.type.charAt(0).toUpperCase() + item.type.slice(1)} ${item.name} not found in staticResources.itemPanel`);
-                            }
-                            _.push({
-                                id: id || -1,
-                                name: item.name,
-                                damage: item.damage,
-                                amount: item.amount,
-                                display: display || "",
-                                type: item.type,
-                                craftable: item.craftable
-                            });
-                        }
-                        else if (item.type === "vis") {
-                            // TODO: 处理 vis 类型
-                        }
-                        else {
-                            logger.error(`Unknown item type ${item.type}`);
-                        }
-                    });
+                    for (const item of json.data.items) {
+                        const r = resolveAeItem(item);
+                        if (r)
+                            resolved.push(r);
+                    }
                 });
-                Global.ae.items.set(json.data.uuid, _);
+                Global.ae.items.set(json.data.uuid, resolved);
+            },
+            itemsChunk(json, session) {
+                Global.ae.items.applyChunk(json.data.uuid, json.data.batchId, json.data.chunkIndex, json.data.totalChunks, json.data.done, json.data.items);
+            },
+            itemsDelta(json, session) {
+                Global.ae.items.applyDelta(json.data.uuid, json.data.changes);
             },
             cpus(json, session) {
                 let cpus = [];
@@ -223,7 +237,7 @@ const processor = {
                             name: cpu.finalOutput.name,
                             damage: cpu.finalOutput.damage,
                             id: -1,
-                            display: "",
+                            display: cpu.finalOutput.label || "",
                         };
                     }
                     cpus.push({
@@ -253,6 +267,10 @@ const processor = {
                                 cpu.finalOutput.total = cpu.finalOutput.amount;
                             }
                         }
+                        else if (cpu.busy && cpu.finalOutput) {
+                            cpu.timeStarted = Date.now();
+                            cpu.finalOutput.total = cpu.finalOutput.amount;
+                        }
                     }
                     else {
                         send(session, newGeneralMessage("Error", { "message": "AE not found" }));
@@ -262,6 +280,66 @@ const processor = {
             },
             levelMaintains(json, session) {
                 Global.ae.levelMaintains.set(json.data.uuid, json.data.levelMaintains);
+            }
+        },
+        gt: {
+            machine(json, session) {
+                logger.info(`Received ${json.data.machine.length} GT machines from bot ${session.bot.name}`);
+            },
+            eu(json, session) {
+                const targetUuid = json.data.targetCommonUuid || json.data.uuid;
+                const target = Global.common.list.find(c => c.uuid === targetUuid);
+                if (target) {
+                    const value = safeParseNumber(json.data.EUStorage);
+                    const max = safeParseNumber(json.data.EUCapacity);
+                    const updated = Object.assign({}, target, {
+                        ...(value !== undefined ? { value } : {}),
+                        ...(max !== undefined ? { max } : {}),
+                        ...(json.data.avgIO !== undefined ? { avgIO: json.data.avgIO } : {})
+                    });
+                    Global.common.set(updated);
+                }
+                else {
+                    logger.debug(`DataEu received for ${targetUuid}, no linked Common gauge found.`);
+                }
+            },
+            fluid(json, session) {
+                const targetUuid = json.data.targetCommonUuid || json.data.uuid;
+                if (targetUuid && json.data.fluid.length > 0) {
+                    const target = Global.common.list.find(c => c.uuid === targetUuid);
+                    if (target) {
+                        const first = json.data.fluid[0];
+                        const value = safeParseNumber(first.storage);
+                        const max = safeParseNumber(first.capacity);
+                        const updated = Object.assign({}, target, {
+                            ...(value !== undefined ? { value } : {}),
+                            ...(max !== undefined ? { max } : {})
+                        });
+                        Global.common.set(updated);
+                        return;
+                    }
+                }
+                // Also try matching individual fluid names to Common gauges with unit "L"
+                for (const fl of json.data.fluid) {
+                    const match = Global.common.list.find(c => c.unit === "L" && c.name === fl.name);
+                    if (match) {
+                        const value = safeParseNumber(fl.storage);
+                        const max = safeParseNumber(fl.capacity);
+                        Global.common.set(Object.assign({}, match, {
+                            ...(value !== undefined ? { value } : {}),
+                            ...(max !== undefined ? { max } : {})
+                        }));
+                    }
+                }
+            }
+        },
+        redstone(json, session) {
+            const targetUuid = json.data.targetRedstoneUuid || json.data.uuid;
+            if (!targetUuid)
+                return;
+            const target = Global.redstone.list.find(r => r.uuid === targetUuid);
+            if (target && typeof json.data.data === "number") {
+                Global.redstone.set(Object.assign({}, target, { value: json.data.data }));
             }
         },
         bot: {
@@ -276,7 +354,7 @@ const processor = {
             Global.bot.list.forEach(bot => {
                 let flag = false;
                 bot.tasks.forEach(task => {
-                    if (task.task === "ae" && task.config.targetAeUuid === json.data.uuid) {
+                    if (task.task === "ae" && task.config?.targetAeUuid === json.data.uuid) {
                         flag = true;
                     }
                 });
@@ -300,8 +378,11 @@ const processor = {
                 taskUuid: json.data.taskUuid,
                 config: {
                     mode: "request",
+                    targetAeUuid: json.data.uuid,
+                    type: json.data.type || "item",
                     name: json.data.name,
-                    damage: json.data.damage,
+                    damage: json.data.damage ?? 0,
+                    nbt: json.data.nbt,
                     amount: json.data.amount
                 }
             });
@@ -325,7 +406,7 @@ const processor = {
             Global.bot.list.forEach(bot => {
                 let flag = false;
                 bot.tasks.forEach(task => {
-                    if (task.task === "redstone" && task.config.targetRedstoneUuid === json.data.uuid) {
+                    if (task.task === "redstone" && task.config?.targetRedstoneUuid === json.data.uuid) {
                         flag = true;
                     }
                 });
@@ -396,6 +477,7 @@ const processor = {
     },
     oc: {
         log(json, session) {
+            fs.mkdirSync("./logs", { recursive: true });
             fs.writeFileSync(`./logs/oc.log`, `[${new Date().toLocaleString()}] [${json.data.level}/${json.data.file}:${json.data.location}] (${json.data.taskUuid}) ${json.data.message}\n`, { flag: "a+" });
             const { level, file, location, taskUuid, message } = json.data;
             loggerOcOverWs.log(level, `[${level}/${file}:${location}] (${taskUuid}) ${message}`);

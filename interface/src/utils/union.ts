@@ -56,8 +56,14 @@ export type OcToServer =
     | ocToServer.AuthRequest
     | ocToServer.DataCommonSet
     | ocToServer.DataAeItemList
+    | ocToServer.DataAeItemsChunk
+    | ocToServer.DataAeItemsDelta
     | ocToServer.DataAeCpuList
     | ocToServer.AeOrderResult
+    | ocToServer.DataGtMachine
+    | ocToServer.DataEu
+    | ocToServer.DataFluid
+    | ocToServer.DataRedstone
     | ocToServer.DataEventAdd
     | ocToServer.DataEventSet
     | ocToServer.DataBotComponent

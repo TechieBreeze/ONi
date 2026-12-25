@@ -387,6 +387,8 @@ export function isDataAeInit(obj: unknown): obj is DataAeInit {
                 typeof e["amount"] === "number" &&
                 (typeof e["damage"] === "undefined" ||
                     typeof e["damage"] === "number") &&
+                (typeof e["nbt"] === "undefined" ||
+                    typeof e["nbt"] === "string") &&
                 typeof e["craftable"] === "boolean" &&
                 typeof e["id"] === "number" &&
                 typeof e["display"] === "string"
@@ -398,6 +400,11 @@ export function isDataAeInit(obj: unknown): obj is DataAeInit {
                     typeof e === "function") &&
                 typeof e["uuid"] === "string" &&
                 typeof e["enabled"] === "boolean" &&
+                (typeof e["enabledCpuList"] === "undefined" ||
+                    Array.isArray(e["enabledCpuList"]) &&
+                    e["enabledCpuList"].every((e: any) =>
+                        typeof e === "string"
+                    )) &&
                 Array.isArray(e["list"]) &&
                 e["list"].every((e: any) =>
                     (e !== null &&
@@ -407,6 +414,8 @@ export function isDataAeInit(obj: unknown): obj is DataAeInit {
                     typeof e["type"] === "string" &&
                     (typeof e["damage"] === "undefined" ||
                         typeof e["damage"] === "number") &&
+                    (typeof e["nbt"] === "undefined" ||
+                        typeof e["nbt"] === "string") &&
                     typeof e["request"] === "number" &&
                     typeof e["amount"] === "number" &&
                     typeof e["id"] === "number" &&
@@ -465,6 +474,8 @@ export function isDataAeItemsSet(obj: unknown): obj is DataAeItemsSet {
             typeof e["amount"] === "number" &&
             (typeof e["damage"] === "undefined" ||
                 typeof e["damage"] === "number") &&
+            (typeof e["nbt"] === "undefined" ||
+                typeof e["nbt"] === "string") &&
             typeof e["craftable"] === "boolean" &&
             typeof e["id"] === "number" &&
             typeof e["display"] === "string"
@@ -476,6 +487,11 @@ export function isDataAeItemsSet(obj: unknown): obj is DataAeItemsSet {
                 typeof e === "function") &&
             typeof e["uuid"] === "string" &&
             typeof e["enabled"] === "boolean" &&
+            (typeof e["enabledCpuList"] === "undefined" ||
+                Array.isArray(e["enabledCpuList"]) &&
+                e["enabledCpuList"].every((e: any) =>
+                    typeof e === "string"
+                )) &&
             Array.isArray(e["list"]) &&
             e["list"].every((e: any) =>
                 (e !== null &&
@@ -485,6 +501,8 @@ export function isDataAeItemsSet(obj: unknown): obj is DataAeItemsSet {
                 typeof e["type"] === "string" &&
                 (typeof e["damage"] === "undefined" ||
                     typeof e["damage"] === "number") &&
+                (typeof e["nbt"] === "undefined" ||
+                    typeof e["nbt"] === "string") &&
                 typeof e["request"] === "number" &&
                 typeof e["amount"] === "number" &&
                 typeof e["id"] === "number" &&
@@ -542,6 +560,8 @@ export function isDataAeCpusSet(obj: unknown): obj is DataAeCpusSet {
             typeof e["amount"] === "number" &&
             (typeof e["damage"] === "undefined" ||
                 typeof e["damage"] === "number") &&
+            (typeof e["nbt"] === "undefined" ||
+                typeof e["nbt"] === "string") &&
             typeof e["craftable"] === "boolean" &&
             typeof e["id"] === "number" &&
             typeof e["display"] === "string"
@@ -553,6 +573,11 @@ export function isDataAeCpusSet(obj: unknown): obj is DataAeCpusSet {
                 typeof e === "function") &&
             typeof e["uuid"] === "string" &&
             typeof e["enabled"] === "boolean" &&
+            (typeof e["enabledCpuList"] === "undefined" ||
+                Array.isArray(e["enabledCpuList"]) &&
+                e["enabledCpuList"].every((e: any) =>
+                    typeof e === "string"
+                )) &&
             Array.isArray(e["list"]) &&
             e["list"].every((e: any) =>
                 (e !== null &&
@@ -562,6 +587,8 @@ export function isDataAeCpusSet(obj: unknown): obj is DataAeCpusSet {
                 typeof e["type"] === "string" &&
                 (typeof e["damage"] === "undefined" ||
                     typeof e["damage"] === "number") &&
+                (typeof e["nbt"] === "undefined" ||
+                    typeof e["nbt"] === "string") &&
                 typeof e["request"] === "number" &&
                 typeof e["amount"] === "number" &&
                 typeof e["id"] === "number" &&
@@ -619,6 +646,8 @@ export function isDataAeLevelMaintainsSet(obj: unknown): obj is DataAeLevelMaint
             typeof e["amount"] === "number" &&
             (typeof e["damage"] === "undefined" ||
                 typeof e["damage"] === "number") &&
+            (typeof e["nbt"] === "undefined" ||
+                typeof e["nbt"] === "string") &&
             typeof e["craftable"] === "boolean" &&
             typeof e["id"] === "number" &&
             typeof e["display"] === "string"
@@ -630,6 +659,11 @@ export function isDataAeLevelMaintainsSet(obj: unknown): obj is DataAeLevelMaint
                 typeof e === "function") &&
             typeof e["uuid"] === "string" &&
             typeof e["enabled"] === "boolean" &&
+            (typeof e["enabledCpuList"] === "undefined" ||
+                Array.isArray(e["enabledCpuList"]) &&
+                e["enabledCpuList"].every((e: any) =>
+                    typeof e === "string"
+                )) &&
             Array.isArray(e["list"]) &&
             e["list"].every((e: any) =>
                 (e !== null &&
@@ -639,6 +673,8 @@ export function isDataAeLevelMaintainsSet(obj: unknown): obj is DataAeLevelMaint
                 typeof e["type"] === "string" &&
                 (typeof e["damage"] === "undefined" ||
                     typeof e["damage"] === "number") &&
+                (typeof e["nbt"] === "undefined" ||
+                    typeof e["nbt"] === "string") &&
                 typeof e["request"] === "number" &&
                 typeof e["amount"] === "number" &&
                 typeof e["id"] === "number" &&
@@ -696,6 +732,8 @@ export function isDataAeAdd(obj: unknown): obj is DataAeAdd {
             typeof e["amount"] === "number" &&
             (typeof e["damage"] === "undefined" ||
                 typeof e["damage"] === "number") &&
+            (typeof e["nbt"] === "undefined" ||
+                typeof e["nbt"] === "string") &&
             typeof e["craftable"] === "boolean" &&
             typeof e["id"] === "number" &&
             typeof e["display"] === "string"
@@ -707,6 +745,11 @@ export function isDataAeAdd(obj: unknown): obj is DataAeAdd {
                 typeof e === "function") &&
             typeof e["uuid"] === "string" &&
             typeof e["enabled"] === "boolean" &&
+            (typeof e["enabledCpuList"] === "undefined" ||
+                Array.isArray(e["enabledCpuList"]) &&
+                e["enabledCpuList"].every((e: any) =>
+                    typeof e === "string"
+                )) &&
             Array.isArray(e["list"]) &&
             e["list"].every((e: any) =>
                 (e !== null &&
@@ -716,6 +759,8 @@ export function isDataAeAdd(obj: unknown): obj is DataAeAdd {
                 typeof e["type"] === "string" &&
                 (typeof e["damage"] === "undefined" ||
                     typeof e["damage"] === "number") &&
+                (typeof e["nbt"] === "undefined" ||
+                    typeof e["nbt"] === "string") &&
                 typeof e["request"] === "number" &&
                 typeof e["amount"] === "number" &&
                 typeof e["id"] === "number" &&

@@ -117,8 +117,13 @@ export function isAeOrder(obj: unknown): obj is AeOrder {
         typeof typedObj["data"]["uuid"] === "string" &&
         typeof typedObj["data"]["taskUuid"] === "string" &&
         typeof typedObj["data"]["name"] === "string" &&
+        (typeof typedObj["data"]["type"] === "undefined" ||
+            typedObj["data"]["type"] === "item" ||
+            typedObj["data"]["type"] === "fluid") &&
         (typeof typedObj["data"]["damage"] === "undefined" ||
             typeof typedObj["data"]["damage"] === "number") &&
+        (typeof typedObj["data"]["nbt"] === "undefined" ||
+            typeof typedObj["data"]["nbt"] === "string") &&
         typeof typedObj["data"]["amount"] === "number"
     )
 }
@@ -172,6 +177,11 @@ export function isDataAeLevelMaintainsSet(obj: unknown): obj is DataAeLevelMaint
                 typeof e === "function") &&
             typeof e["uuid"] === "string" &&
             typeof e["enabled"] === "boolean" &&
+            (typeof e["enabledCpuList"] === "undefined" ||
+                Array.isArray(e["enabledCpuList"]) &&
+                e["enabledCpuList"].every((e: any) =>
+                    typeof e === "string"
+                )) &&
             Array.isArray(e["list"]) &&
             e["list"].every((e: any) =>
                 (e !== null &&
@@ -181,6 +191,8 @@ export function isDataAeLevelMaintainsSet(obj: unknown): obj is DataAeLevelMaint
                 typeof e["type"] === "string" &&
                 (typeof e["damage"] === "undefined" ||
                     typeof e["damage"] === "number") &&
+                (typeof e["nbt"] === "undefined" ||
+                    typeof e["nbt"] === "string") &&
                 typeof e["request"] === "number" &&
                 typeof e["amount"] === "number" &&
                 typeof e["id"] === "number" &&

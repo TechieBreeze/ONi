@@ -57,6 +57,8 @@ export function isAeItem(obj) {
         typeof typedObj["amount"] === "number" &&
         (typeof typedObj["damage"] === "undefined" ||
             typeof typedObj["damage"] === "number") &&
+        (typeof typedObj["nbt"] === "undefined" ||
+            typeof typedObj["nbt"] === "string") &&
         typeof typedObj["craftable"] === "boolean" &&
         typeof typedObj["id"] === "number" &&
         typeof typedObj["display"] === "string");
@@ -68,6 +70,9 @@ export function isAeLevelMaintain(obj) {
         typeof typedObj === "function") &&
         typeof typedObj["uuid"] === "string" &&
         typeof typedObj["enabled"] === "boolean" &&
+        (typeof typedObj["enabledCpuList"] === "undefined" ||
+            Array.isArray(typedObj["enabledCpuList"]) &&
+                typedObj["enabledCpuList"].every((e) => typeof e === "string")) &&
         Array.isArray(typedObj["list"]) &&
         typedObj["list"].every((e) => (e !== null &&
             typeof e === "object" ||
@@ -76,6 +81,8 @@ export function isAeLevelMaintain(obj) {
             typeof e["type"] === "string" &&
             (typeof e["damage"] === "undefined" ||
                 typeof e["damage"] === "number") &&
+            (typeof e["nbt"] === "undefined" ||
+                typeof e["nbt"] === "string") &&
             typeof e["request"] === "number" &&
             typeof e["amount"] === "number" &&
             typeof e["id"] === "number" &&
@@ -89,8 +96,13 @@ export function isAeOrder(obj) {
         typeof typedObj["uuid"] === "string" &&
         typeof typedObj["taskUuid"] === "string" &&
         typeof typedObj["name"] === "string" &&
+        (typeof typedObj["type"] === "undefined" ||
+            typedObj["type"] === "item" ||
+            typedObj["type"] === "fluid") &&
         (typeof typedObj["damage"] === "undefined" ||
             typeof typedObj["damage"] === "number") &&
+        (typeof typedObj["nbt"] === "undefined" ||
+            typeof typedObj["nbt"] === "string") &&
         typeof typedObj["amount"] === "number");
 }
 export function isAeOrderResult(obj) {

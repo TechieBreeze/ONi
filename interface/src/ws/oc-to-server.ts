@@ -23,7 +23,40 @@ export type DataAeItemList = Message<"DataAeItemList", {
         craftable: boolean
         name: string
         damage?: number
+        nbt?: string
+        label?: string
         amount: number
+    }[]
+}>
+
+export type DataAeItemsChunk = Message<"DataAeItemsChunk", {
+    uuid: string
+    batchId: string
+    chunkIndex: number
+    totalChunks: number
+    done: boolean
+    items: {
+        type: "item" | "fluid" | "vis"
+        craftable: boolean
+        name: string
+        damage?: number
+        nbt?: string
+        label?: string
+        amount: number
+    }[]
+}>
+
+export type DataAeItemsDelta = Message<"DataAeItemsDelta", {
+    uuid: string
+    changes: {
+        type: "item" | "fluid" | "vis"
+        craftable?: boolean
+        name: string
+        damage?: number
+        nbt?: string
+        label?: string
+        amount: number
+        isRelative?: boolean
     }[]
 }>
 
@@ -37,13 +70,53 @@ export type DataAeCpuList = Message<"DataAeCpuList", {
         active: boolean
         finalOutput?: {
             name: string
+            type?: "item" | "fluid"
             damage?: number
+            label?: string
             amount: number
         }
     }[]
 }>
 
 export type AeOrderResult = Message<"AeOrderResult", aeModel.AeOrderResult>
+
+export type DataGtMachine = Message<"DataGtMachine", {
+    taskUuid: string
+    machine: {
+        uuid: string
+        name: string
+        type?: string
+    }[]
+}>
+
+export type DataEu = Message<"DataEu", {
+    taskUuid: string
+    uuid: string
+    targetCommonUuid?: string
+    EUCapacity: string
+    EUStorage: string
+    avgIO?: number
+}>
+
+export type DataFluid = Message<"DataFluid", {
+    taskUuid: string
+    uuid?: string
+    targetCommonUuid?: string
+    fluid: {
+        name: string
+        capacity: string
+        storage: string
+    }[]
+}>
+
+export type DataRedstone = Message<"DataRedstone", {
+    taskUuid: string
+    uuid?: string
+    targetRedstoneUuid?: string
+    allColor: boolean
+    allSides: boolean
+    data: unknown
+}>
 
 export type DataEventAdd = Message<"DataEventAdd", eventModel.Event>
 

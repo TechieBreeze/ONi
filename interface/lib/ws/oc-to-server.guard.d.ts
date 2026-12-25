@@ -1,9 +1,15 @@
-import { AuthRequest, DataCommonSet, DataAeItemList, DataAeCpuList, AeOrderResult, DataEventAdd, DataEventSet, DataBotComponent, Log } from "./oc-to-server";
+import { AuthRequest, DataCommonSet, DataAeItemList, DataAeItemsChunk, DataAeItemsDelta, DataAeCpuList, AeOrderResult, DataGtMachine, DataEu, DataFluid, DataRedstone, DataEventAdd, DataEventSet, DataBotComponent, Log } from "./oc-to-server";
 export declare function isAuthRequest(obj: unknown): obj is AuthRequest;
 export declare function isDataCommonSet(obj: unknown): obj is DataCommonSet;
 export declare function isDataAeItemList(obj: unknown): obj is DataAeItemList;
+export declare function isDataAeItemsChunk(obj: unknown): obj is DataAeItemsChunk;
+export declare function isDataAeItemsDelta(obj: unknown): obj is DataAeItemsDelta;
 export declare function isDataAeCpuList(obj: unknown): obj is DataAeCpuList;
 export declare function isAeOrderResult(obj: unknown): obj is AeOrderResult;
+export declare function isDataGtMachine(obj: unknown): obj is DataGtMachine;
+export declare function isDataEu(obj: unknown): obj is DataEu;
+export declare function isDataFluid(obj: unknown): obj is DataFluid;
+export declare function isDataRedstone(obj: unknown): obj is DataRedstone;
 export declare function isDataEventAdd(obj: unknown): obj is DataEventAdd;
 export declare function isDataEventSet(obj: unknown): obj is DataEventSet;
 export declare function isDataBotComponent(obj: unknown): obj is DataBotComponent;

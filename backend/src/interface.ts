@@ -7,6 +7,13 @@ export interface SessionWeb extends WebSocket {
     user: userModel.User
 }
 
+export interface OcTransportSession {
+    sessionId: string
+    authenticated: boolean
+    bot: botModel.Bot
+    send(data: string): void
+}
+
 export interface SessionOc extends WebSocket {
     sessionId: string
     authenticated: boolean
@@ -20,5 +27,6 @@ export interface Config {
     mc_server_status_update_interval: number
     debug: boolean
     data_auto_save_interval: number
+    oc_poll_timeout_ms?: number
+    frontend_dist_path?: string
 }
-
