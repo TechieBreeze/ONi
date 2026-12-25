@@ -110,13 +110,14 @@ public class TileVisualInspector {
     private static Method ironChestGetFacing;
     private static Method ironChestGetType;
 
-    // CropsNH reflection
+    // CropsNH reflection (avoid getMethod on ICropCard because it references client-only RenderBlocks!)
     private static Class<?> cropsNhTileClass;
-    private static Method cropsNhHasCrop;
-    private static Method cropsNhGetSeed;
+    private static Field cropsNhSeedField;
+    private static Field cropsNhGrowthField;
     private static Method cropsNhGetGrowthPercent;
-    private static Method seedGetCrop;
-    private static Method cropCardGetId;
+    private static Field seedCropField;
+    private static final Map<Class<?>, Field> cropInternalIdFieldCache = new HashMap<Class<?>, Field>();
+    private static final Map<Class<?>, Field> cropIdFieldCache = new HashMap<Class<?>, Field>();
 
     // LogisticsPipes reflection
     private static Class<?> lpPipeTileClass;
@@ -270,13 +271,9 @@ public class TileVisualInspector {
 
         try {
             cropsNhTileClass = Class.forName("com.gtnewhorizon.cropsnh.tileentity.TileEntityCropSticks");
-            cropsNhHasCrop = findMethod(cropsNhTileClass, "hasCrop");
-            cropsNhGetSeed = findMethod(cropsNhTileClass, "getSeed");
+            cropsNhSeedField = findDeclaredField(cropsNhTileClass, "seed");
+            cropsNhGrowthField = findDeclaredField(cropsNhTileClass, "growthProgress");
             cropsNhGetGrowthPercent = findMethod(cropsNhTileClass, "getGrowthPercent");
-            Class<?> iSeedData = Class.forName("com.gtnewhorizon.cropsnh.api.ISeedData");
-            seedGetCrop = findMethod(iSeedData, "getCrop");
-            Class<?> iCropCard = Class.forName("com.gtnewhorizon.cropsnh.api.ICropCard");
-            cropCardGetId = findMethod(iCropCard, "getId");
         } catch (Throwable ignored) {}
 
         try {
@@ -953,19 +950,50 @@ public class TileVisualInspector {
             JsonArray layers = new JsonArray();
             layers.add(new JsonPrimitive("i:cropsnh:cropsticks"));
 
-            boolean hasCrop = cropsNhHasCrop != null && Boolean.TRUE.equals(cropsNhHasCrop.invoke(te));
-            if (hasCrop && cropsNhGetSeed != null) {
-                Object seed = cropsNhGetSeed.invoke(te);
-                Object crop = (seed != null && seedGetCrop != null) ? seedGetCrop.invoke(seed) : null;
-                String cropId = (crop != null && cropCardGetId != null) ? String.valueOf(cropCardGetId.invoke(crop)) : null;
-                if (cropId != null && !cropId.isEmpty()) {
-                    float pct = 1.0f;
-                    if (cropsNhGetGrowthPercent != null) {
-                        Object pObj = cropsNhGetGrowthPercent.invoke(te);
-                        if (pObj instanceof Number) pct = ((Number) pObj).floatValue();
+            Object seed = cropsNhSeedField != null ? cropsNhSeedField.get(te) : null;
+            if (seed != null) {
+                if (seedCropField == null) {
+                    seedCropField = findDeclaredField(seed.getClass(), "crop");
+                }
+                Object crop = seedCropField != null ? seedCropField.get(seed) : null;
+                if (crop != null) {
+                    Class<?> cc = crop.getClass();
+                    Field fInt = cropInternalIdFieldCache.get(cc);
+                    if (fInt == null && !cropInternalIdFieldCache.containsKey(cc)) {
+                        fInt = findDeclaredField(cc, "internalId");
+                        cropInternalIdFieldCache.put(cc, fInt);
                     }
-                    int stage = Math.max(1, Math.min(4, 1 + Math.round(pct * 3.0f)));
-                    layers.add(new JsonPrimitive("i:cropsnh:crops/" + cropId.toLowerCase() + "/" + stage));
+                    String cropKey = null;
+                    if (fInt != null) {
+                        Object v = fInt.get(crop);
+                        if (v instanceof String && !((String) v).isEmpty()) cropKey = (String) v;
+                    }
+                    if (cropKey == null) {
+                        Field fId = cropIdFieldCache.get(cc);
+                        if (fId == null && !cropIdFieldCache.containsKey(cc)) {
+                            fId = findDeclaredField(cc, "id");
+                            cropIdFieldCache.put(cc, fId);
+                        }
+                        if (fId != null) {
+                            Object v = fId.get(crop);
+                            if (v instanceof String && !((String) v).isEmpty()) {
+                                String raw = (String) v;
+                                int colon = raw.indexOf(':');
+                                cropKey = colon >= 0 ? raw.substring(colon + 1) : raw;
+                            }
+                        }
+                    }
+                    if (cropKey != null && !cropKey.isEmpty()) {
+                        float pct = 1.0f;
+                        if (cropsNhGetGrowthPercent != null) {
+                            try {
+                                Object pObj = cropsNhGetGrowthPercent.invoke(te);
+                                if (pObj instanceof Number) pct = ((Number) pObj).floatValue();
+                            } catch (Throwable ignored) {}
+                        }
+                        int stage = Math.max(1, Math.min(4, 1 + Math.round(pct * 3.0f)));
+                        layers.add(new JsonPrimitive("i:cropsnh:crops/" + cropKey.toLowerCase() + "/" + stage));
+                    }
                 }
             }
 
