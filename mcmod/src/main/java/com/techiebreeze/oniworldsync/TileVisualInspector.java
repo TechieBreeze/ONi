@@ -18,13 +18,15 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonPrimitive;
 
 /**
- * Extracts exact in-game TileEntity visual state on the server via cached reflection:
- * - GregTech 5u Machines/Hatches/Buses/Covers: calls BaseMetaTileEntity.getTexture(block, side)
- *   for all 6 ForgeDirection sides and recursively unwraps ITexture layers (GTRenderedTexture,
- *   GTCopiedBlockTextureRender, GTCopiedCTMBlockTexture, GTMultiTextureRender, GTSidedTextureRender)
- *   — capturing exact facing, active/inactive glow, covers, spray paint, and formed multiblock hatch casings!
- * - GregTech 5u Pipes/Cables/Frames: exact 6-bit getConnections(), getThickNess(), mMaterial.mRGBa, mInsulated, MTEFrame
- * - EnderIO TileConduitBundle: exact facade block + every conduit's type, conduitConnections mask, externalConnections mask
+ * Extracts exact in-game TileEntity visual state on the dedicated server via cached reflection:
+ * - GregTech 5u Multiblocks / Hatches / Buses / Tanks / Covers: BaseMetaTileEntity.getTexture(block, side)
+ * - GregTech 5u Generators (Combustion/Turbine/Semifluid): direct getFront/Back/Top/Bottom/Sides[Active](color)
+ * - GregTech 5u Single-Block Basic Machines: exact mMainFacing (front screen) + getFrontFacing() (output pipe)
+ *   + basicmachines/<type>/overlay_front/top/side + tier hull + spray paint
+ * - GregTech 5u Pipes / Cables / Frames: exact getConnections(), getThickNess(), mMaterial.mRGBa, mInsulated
+ * - EnderIO Conduit Bundles: facade + every conduit's type, conduitConnections, externalConnections
+ * - Forestry Trees (TileWood + TileLeaves): exact wood species bark/heart + log axis + bred species leaf RGB
+ * - StorageDrawers (TileEntityDrawers): exact facing direction
  */
 public class TileVisualInspector {
 
@@ -34,13 +36,28 @@ public class TileVisualInspector {
     private static Class<?> gtTileClass;
     private static Class<?> gtPipeTileClass;
     private static Class<?> gtTieredMteClass;
+    private static Class<?> gtBasicMachineClass;
+    private static Class<?> gtBasicGeneratorClass;
     private static Class<?> gtCableClass;
     private static Class<?> gtFrameClass;
     private static Method gtGetFrontFacing;
     private static Method gtIsActive;
     private static Method gtGetColorization;
     private static Method gtGetMetaTileEntity;
-    private static Method gtGetTexture; // BaseMetaTileEntity.getTexture(Block, ForgeDirection)
+    private static Method gtGetTexture;
+    private static Field basicMachineMainFacing;
+
+    // MTEBasicGenerator direct 6-face methods (work on dedicated server even when mTextures==null!)
+    private static Method genGetFront;
+    private static Method genGetFrontActive;
+    private static Method genGetBack;
+    private static Method genGetBackActive;
+    private static Method genGetTop;
+    private static Method genGetTopActive;
+    private static Method genGetBottom;
+    private static Method genGetBottomActive;
+    private static Method genGetSides;
+    private static Method genGetSidesActive;
 
     // GT5u ITexture concrete classes
     private static Class<?> gtRenderedTexClass;
@@ -76,11 +93,25 @@ public class TileVisualInspector {
     private static Method eioConduitConns;
     private static Method eioExtConns;
 
+    // Forestry TileWood & TileLeaves reflection
+    private static Class<?> forestryWoodClass;
+    private static Method forestryGetWoodType;
+    private static Class<?> forestryLeavesClass;
+    private static Method forestryGetFoliageColor;
+
+    // StorageDrawers reflection
+    private static Class<?> storageDrawersClass;
+    private static Method drawersGetDirection;
+
     private static final String[] GT_DYE_HEX = new String[] {
         "#1f2937", "#dc2626", "#16a34a", "#78350f",
         "#2563eb", "#9333ea", "#06b6d4", "#9ca3af",
         "#4b5563", "#f472b6", "#84cc16", "#facc15",
         "#38bdf8", "#d946ef", "#f97316", "#f8fafc"
+    };
+
+    private static final String[] TIER_NAMES = new String[] {
+        "ulv", "lv", "mv", "hv", "ev", "iv", "luv", "zpm", "uv"
     };
 
     private static void ensureInit() {
@@ -96,11 +127,30 @@ public class TileVisualInspector {
             try {
                 Class<?> baseMte = Class.forName("gregtech.api.metatileentity.BaseMetaTileEntity");
                 gtGetTexture = baseMte.getMethod("getTexture", Block.class, ForgeDirection.class);
-            } catch (Throwable ignored) {
-                gtGetTexture = null;
-            }
+            } catch (Throwable ignored) {}
         } catch (Throwable ignored) {
             gtTileClass = null;
+        }
+
+        try {
+            gtBasicMachineClass = Class.forName("gregtech.api.metatileentity.implementations.MTEBasicMachine");
+            basicMachineMainFacing = findDeclaredField(gtBasicMachineClass, "mMainFacing");
+        } catch (Throwable ignored) {}
+
+        try {
+            gtBasicGeneratorClass = Class.forName("gregtech.api.metatileentity.implementations.MTEBasicGenerator");
+            genGetFront = gtBasicGeneratorClass.getMethod("getFront", byte.class);
+            genGetFrontActive = gtBasicGeneratorClass.getMethod("getFrontActive", byte.class);
+            genGetBack = gtBasicGeneratorClass.getMethod("getBack", byte.class);
+            genGetBackActive = gtBasicGeneratorClass.getMethod("getBackActive", byte.class);
+            genGetTop = gtBasicGeneratorClass.getMethod("getTop", byte.class);
+            genGetTopActive = gtBasicGeneratorClass.getMethod("getTopActive", byte.class);
+            genGetBottom = gtBasicGeneratorClass.getMethod("getBottom", byte.class);
+            genGetBottomActive = gtBasicGeneratorClass.getMethod("getBottomActive", byte.class);
+            genGetSides = gtBasicGeneratorClass.getMethod("getSides", byte.class);
+            genGetSidesActive = gtBasicGeneratorClass.getMethod("getSidesActive", byte.class);
+        } catch (Throwable ignored) {
+            gtBasicGeneratorClass = null;
         }
 
         try {
@@ -144,22 +194,16 @@ public class TileVisualInspector {
         try {
             gtTieredMteClass = Class.forName("gregtech.api.metatileentity.implementations.MTETieredMachineBlock");
             tieredMTier = gtTieredMteClass.getField("mTier");
-        } catch (Throwable ignored) {
-            gtTieredMteClass = null;
-        }
+        } catch (Throwable ignored) {}
 
         try {
             gtCableClass = Class.forName("gregtech.api.metatileentity.implementations.MTECable");
             cableMInsulated = gtCableClass.getField("mInsulated");
-        } catch (Throwable ignored) {
-            gtCableClass = null;
-        }
+        } catch (Throwable ignored) {}
 
         try {
             gtFrameClass = Class.forName("gregtech.api.metatileentity.implementations.MTEFrame");
-        } catch (Throwable ignored) {
-            gtFrameClass = null;
-        }
+        } catch (Throwable ignored) {}
 
         try {
             eioBundleClass = Class.forName("crazypants.enderio.conduit.TileConduitBundle");
@@ -174,6 +218,22 @@ public class TileVisualInspector {
         } catch (Throwable ignored) {
             eioBundleClass = null;
         }
+
+        try {
+            forestryWoodClass = Class.forName("forestry.arboriculture.tiles.TileWood");
+            forestryGetWoodType = findMethod(forestryWoodClass, "getWoodType");
+        } catch (Throwable ignored) {}
+
+        try {
+            forestryLeavesClass = Class.forName("forestry.arboriculture.tiles.TileLeaves");
+            Class<?> playerCls = Class.forName("net.minecraft.entity.player.EntityPlayer");
+            forestryGetFoliageColor = forestryLeavesClass.getMethod("getFoliageColour", playerCls);
+        } catch (Throwable ignored) {}
+
+        try {
+            storageDrawersClass = Class.forName("com.jaquadro.minecraft.storagedrawers.block.tile.TileEntityDrawers");
+            drawersGetDirection = findMethod(storageDrawersClass, "getDirection");
+        } catch (Throwable ignored) {}
     }
 
     private static Method findMethod(Class<?> cls, String name) {
@@ -242,9 +302,7 @@ public class TileVisualInspector {
         String s = raw.trim().toLowerCase();
         if (s.endsWith(".png")) s = s.substring(0, s.length() - 4);
         int colon = s.indexOf(':');
-        if (colon < 0) {
-            return "gregtech:" + s;
-        }
+        if (colon < 0) return "gregtech:" + s;
         String dom = s.substring(0, colon);
         String p = s.substring(colon + 1);
         if (p.startsWith("textures/blocks/")) p = p.substring("textures/blocks/".length());
@@ -254,18 +312,13 @@ public class TileVisualInspector {
     private static void unwrapGtTexture(Object tex, int sideOrd, List<String> out, int depth) {
         if (tex == null || depth > 5 || out.size() >= 6) return;
         try {
-            // 1. GTMultiTextureRender -> recurse through mTextures[]
             if (gtMultiTexClass != null && gtMultiTexClass.isInstance(tex) && multiTexturesField != null) {
                 Object arr = multiTexturesField.get(tex);
                 if (arr instanceof Object[]) {
-                    for (Object sub : (Object[]) arr) {
-                        unwrapGtTexture(sub, sideOrd, out, depth + 1);
-                    }
+                    for (Object sub : (Object[]) arr) unwrapGtTexture(sub, sideOrd, out, depth + 1);
                 }
                 return;
             }
-
-            // 2. GTSidedTextureRender -> pick mTextures[sideOrd]
             if (gtSidedTexClass != null && gtSidedTexClass.isInstance(tex) && sidedTexturesField != null) {
                 Object arr = sidedTexturesField.get(tex);
                 if (arr instanceof Object[]) {
@@ -276,8 +329,6 @@ public class TileVisualInspector {
                 }
                 return;
             }
-
-            // 3. GTCopiedBlockTextureRender / GTCopiedCTMBlockTexture -> "b:modid:block:meta[@side][#hex]"
             if (gtBlockContainerClass != null && gtBlockContainerClass.isInstance(tex) && blockContainerGetBlock != null) {
                 Object bObj = blockContainerGetBlock.invoke(tex);
                 if (bObj instanceof Block) {
@@ -305,16 +356,11 @@ public class TileVisualInspector {
                             Object rv = rf.get(tex);
                             if (rv instanceof short[]) tint = rgbaToHexIfTinted((short[]) rv);
                         }
-                        String entry = "b:" + reg + ":" + meta
-                            + (forcedSide >= 0 && forcedSide < 6 ? "@" + forcedSide : "")
-                            + tint;
-                        out.add(entry);
+                        out.add("b:" + reg + ":" + meta + (forcedSide >= 0 && forcedSide < 6 ? "@" + forcedSide : "") + tint);
                     }
                 }
                 return;
             }
-
-            // 4. GTRenderedTexture -> "i:domain:path[#hex][!]"
             if (gtRenderedTexClass != null && gtRenderedTexClass.isInstance(tex) && renderedIconContainerField != null) {
                 Object ic = renderedIconContainerField.get(tex);
                 String iconName = readIconName(ic);
@@ -329,6 +375,61 @@ public class TileVisualInspector {
                 }
             }
         } catch (Throwable ignored) {}
+    }
+
+    private static String resolveBasicMachineFolder(String clsName, String localName) {
+        String s = (clsName + " " + (localName != null ? localName : "")).toLowerCase();
+        if (s.contains("chemical bath")) return "chemical_bath";
+        if (s.contains("chemical reactor")) return "chemical_reactor";
+        if (s.contains("electrolyzer")) return "electrolyzer";
+        if (s.contains("thermal centrifuge")) return "thermal_centrifuge";
+        if (s.contains("centrifuge")) return "centrifuge";
+        if (s.contains("ore washing") || s.contains("ore washer")) return "ore_washer";
+        if (s.contains("simple washer")) return "simple_washer";
+        if (s.contains("fluid extractor")) return "fluid_extractor";
+        if (s.contains("fluid canner")) return "fluid_canner";
+        if (s.contains("fluid heater")) return "fluid_heater";
+        if (s.contains("fluid solidifier")) return "fluid_solidifier";
+        if (s.contains("circuit assembler")) return "circuitassembler";
+        if (s.contains("assembling") || s.contains("assembler")) return "assembler";
+        if (s.contains("alloy smelter")) return "alloy_smelter";
+        if (s.contains("plasma arc")) return "plasma_arc_furnace";
+        if (s.contains("arc furnace")) return "arc_furnace";
+        if (s.contains("electric furnace")) return "electric_furnace";
+        if (s.contains("autoclave")) return "autoclave";
+        if (s.contains("bending") || s.contains("bender")) return "bender";
+        if (s.contains("packager") || s.contains("boxinator")) return "boxinator";
+        if (s.contains("unpackager") || s.contains("unboxinator")) return "unboxinator";
+        if (s.contains("canning") || s.contains("canner")) return "canner";
+        if (s.contains("compressor")) return "compressor";
+        if (s.contains("cutting") || s.contains("cutter")) return "cutter";
+        if (s.contains("distillery")) return "distillery";
+        if (s.contains("electromagnetic")) return "electromagnetic_separator";
+        if (s.contains("extractor")) return "extractor";
+        if (s.contains("extruder")) return "extruder";
+        if (s.contains("fermenter")) return "fermenter";
+        if (s.contains("forge hammer") || s.contains("hammer")) return "hammer";
+        if (s.contains("laser engraver")) return "laser_engraver";
+        if (s.contains("lathe")) return "lathe";
+        if (s.contains("macerator") || s.contains("pulverizer")) return "macerator";
+        if (s.contains("mixer")) return "mixer";
+        if (s.contains("polarizer")) return "polarizer";
+        if (s.contains("brewery") || s.contains("brewer")) return "potionbrewer";
+        if (s.contains("forming press") || s.contains("press")) return "press";
+        if (s.contains("pump")) return "pump";
+        if (s.contains("recycler")) return "recycler";
+        if (s.contains("sifter")) return "sifter";
+        if (s.contains("wiremill")) return "wiremill";
+        if (s.contains("miner")) return "miner";
+        if (s.contains("dehydrator")) return "dehydrator";
+        return null;
+    }
+
+    private static String tierName(int tier) {
+        if (tier == -1) return "bronze";
+        if (tier == -2) return "steel";
+        if (tier >= 0 && tier < TIER_NAMES.length) return TIER_NAMES[tier];
+        return tier >= TIER_NAMES.length ? "uv" : "lv";
     }
 
     private static String readMaterialHex(Object mte) {
@@ -359,26 +460,6 @@ public class TileVisualInspector {
         return null;
     }
 
-    private static String classifyGtOverlay(String clsName, String localName) {
-        String s = (clsName + " " + (localName != null ? localName : "")).toLowerCase();
-        if (s.contains("hatchenergy") || s.contains("energy hatch")) return "energy_in";
-        if (s.contains("hatchdynamo") || s.contains("dynamo hatch")) return "energy_out";
-        if (s.contains("maintenance")) return "maintenance";
-        if (s.contains("muffler")) return "muffler";
-        if (s.contains("hatchinput") || s.contains("input hatch") || s.contains("input bus")) return "pipe_in";
-        if (s.contains("hatchoutput") || s.contains("output hatch") || s.contains("output bus")) return "pipe_out";
-        if (s.contains("tank") || s.contains("tfft")) return "tank";
-        if (s.contains("chest") || s.contains("buffer")) return "chest";
-        if (s.contains("cokeoven") || s.contains("coke oven")) return "coke";
-        if (s.contains("blastfurnace") || s.contains("blast furnace")) return "ebf";
-        if (s.contains("diesel") || s.contains("combustion") || s.contains("semifluid") || s.contains("turbine")) return "diesel";
-        if (s.contains("chemical")) return "chemical";
-        if (s.contains("pump")) return "pump";
-        if (s.contains("battery") || s.contains("transformer") || s.contains("supercapacitor")) return "battery";
-        if (s.contains("steam") || s.contains("bronze")) return "steam";
-        return "machine";
-    }
-
     private static int dirSetToMask(Object rawSet) {
         if (!(rawSet instanceof Set)) return 0;
         int mask = 0;
@@ -404,6 +485,15 @@ public class TileVisualInspector {
         if (eioBundleClass != null && eioBundleClass.isInstance(te)) {
             return inspectEnderIoBundle(te, localIdx);
         }
+        if (forestryWoodClass != null && forestryWoodClass.isInstance(te)) {
+            return inspectForestryWood(te, localIdx);
+        }
+        if (forestryLeavesClass != null && forestryLeavesClass.isInstance(te)) {
+            return inspectForestryLeaves(te, localIdx);
+        }
+        if (storageDrawersClass != null && storageDrawersClass.isInstance(te)) {
+            return inspectStorageDrawer(te, localIdx);
+        }
         return null;
     }
 
@@ -426,15 +516,13 @@ public class TileVisualInspector {
                 obj.addProperty("thickness", Math.round(thickness * 100.0f) / 100.0f);
 
                 if (gtCableClass != null && mte != null && gtCableClass.isInstance(mte) && cableMInsulated != null) {
-                    boolean insulated = cableMInsulated.getBoolean(mte);
-                    if (insulated) obj.addProperty("insulated", true);
+                    if (cableMInsulated.getBoolean(mte)) obj.addProperty("insulated", true);
                 }
             }
 
             String color = null;
             if (pipeGetColorization != null) {
-                byte dye = ((Number) pipeGetColorization.invoke(te)).byteValue();
-                color = dyeColorHex(dye);
+                color = dyeColorHex(((Number) pipeGetColorization.invoke(te)).byteValue());
             }
             if (color == null) color = readMaterialHex(mte);
             if (color != null) obj.addProperty("color", color);
@@ -466,28 +554,31 @@ public class TileVisualInspector {
                 else if (lower.contains("ulv")) tier = 0;
             }
 
-            int facing = gtGetFrontFacing != null ? parseFacing(gtGetFrontFacing.invoke(te)) : 3;
+            int outputFacing = gtGetFrontFacing != null ? parseFacing(gtGetFrontFacing.invoke(te)) : 3;
+            int mainFacing = outputFacing;
+            if (gtBasicMachineClass != null && gtBasicMachineClass.isInstance(mte) && basicMachineMainFacing != null) {
+                int mf = parseFacing(basicMachineMainFacing.get(mte));
+                if (mf >= 0 && mf < 6) mainFacing = mf;
+            }
+
             boolean active = gtIsActive != null && Boolean.TRUE.equals(gtIsActive.invoke(te));
+            byte rawColor = gtGetColorization != null ? ((Number) gtGetColorization.invoke(te)).byteValue() : (byte) -1;
+            String sprayHex = dyeColorHex(rawColor);
 
             JsonObject obj = new JsonObject();
             obj.addProperty("idx", localIdx);
             obj.addProperty("type", "gt_machine");
             obj.addProperty("tier", tier);
-            obj.addProperty("facing", facing);
+            obj.addProperty("facing", mainFacing);
             if (active) obj.addProperty("active", true);
-            obj.addProperty("overlay", classifyGtOverlay(clsName, localName));
+            if (sprayHex != null) obj.addProperty("color", sprayHex);
 
-            if (gtGetColorization != null) {
-                byte dye = ((Number) gtGetColorization.invoke(te)).byteValue();
-                String color = dyeColorHex(dye);
-                if (color != null) obj.addProperty("color", color);
-            }
-
-            // Call GregTech's OWN BaseMetaTileEntity.getTexture(block, side) for all 6 faces!
-            // Captures exact machine facing, active/glow overlays, covers, AND formed multiblock hatch casings!
+            // 1. Primary path: BaseMetaTileEntity.getTexture(block, side)
+            //    Works natively on server for ALL multiblock controllers, formed hatches/buses, tanks, covers!
+            JsonArray sidesArr = null;
             if (gtGetTexture != null && gtGetTexture.getDeclaringClass().isInstance(te)) {
                 Block block = te.getBlockType();
-                JsonArray sidesArr = new JsonArray();
+                JsonArray candidate = new JsonArray();
                 boolean anyResolved = false;
                 for (int s = 0; s < 6; s++) {
                     JsonArray layerArr = new JsonArray();
@@ -495,22 +586,87 @@ public class TileVisualInspector {
                         Object rawTex = gtGetTexture.invoke(te, block, ForgeDirection.getOrientation(s));
                         if (rawTex instanceof Object[]) {
                             List<String> layers = new ArrayList<String>(4);
-                            for (Object t : (Object[]) rawTex) {
-                                unwrapGtTexture(t, s, layers, 0);
-                            }
+                            for (Object t : (Object[]) rawTex) unwrapGtTexture(t, s, layers, 0);
                             for (String l : layers) {
                                 layerArr.add(new JsonPrimitive(l));
                                 anyResolved = true;
                             }
                         }
                     } catch (Throwable ignored) {}
-                    sidesArr.add(layerArr);
+                    candidate.add(layerArr);
                 }
-                if (anyResolved) {
-                    obj.add("sides", sidesArr);
-                }
+                if (anyResolved) sidesArr = candidate;
             }
 
+            // 2. MTEBasicGenerator direct 6-face getters (works on dedicated server even when mTextures == null!)
+            if (sidesArr == null && gtBasicGeneratorClass != null && gtBasicGeneratorClass.isInstance(mte)) {
+                ForgeDirection fDir = ForgeDirection.getOrientation(outputFacing);
+                int backOrd = fDir.getOpposite().ordinal();
+                JsonArray candidate = new JsonArray();
+                boolean anyResolved = false;
+                for (int s = 0; s < 6; s++) {
+                    JsonArray layerArr = new JsonArray();
+                    try {
+                        Method m;
+                        if (s == outputFacing) m = active ? genGetFrontActive : genGetFront;
+                        else if (s == backOrd) m = active ? genGetBackActive : genGetBack;
+                        else if (s == 0) m = active ? genGetBottomActive : genGetBottom;
+                        else if (s == 1) m = active ? genGetTopActive : genGetTop;
+                        else m = active ? genGetSidesActive : genGetSides;
+
+                        Object rawTex = m != null ? m.invoke(mte, rawColor) : null;
+                        if (rawTex instanceof Object[]) {
+                            List<String> layers = new ArrayList<String>(4);
+                            for (Object t : (Object[]) rawTex) unwrapGtTexture(t, s, layers, 0);
+                            for (String l : layers) {
+                                layerArr.add(new JsonPrimitive(l));
+                                anyResolved = true;
+                            }
+                        }
+                    } catch (Throwable ignored) {}
+                    candidate.add(layerArr);
+                }
+                if (anyResolved) sidesArr = candidate;
+            }
+
+            // 3. MTEBasicMachine (and other single-block tiered machines where mTextures == null on server):
+            //    Use exact tier hull + real mMainFacing front overlay + real outputFacing pipe port!
+            if (sidesArr == null) {
+                String tName = tierName(tier);
+                String tintSuffix = sprayHex != null ? sprayHex : "";
+                String folder = resolveBasicMachineFolder(clsName, localName);
+                String suffix = active ? "_active" : "";
+                String glowMark = active ? "!" : "";
+
+                JsonArray candidate = new JsonArray();
+                for (int s = 0; s < 6; s++) {
+                    JsonArray layerArr = new JsonArray();
+                    String hullFace = s == 0 ? "bottom" : s == 1 ? "top" : "side";
+                    layerArr.add(new JsonPrimitive("i:gregtech:iconsets/machine_" + tName + "_" + hullFace + tintSuffix));
+
+                    if (s == mainFacing) {
+                        if (folder != null) {
+                            layerArr.add(new JsonPrimitive("i:gregtech:basicmachines/" + folder + "/overlay_front" + suffix + glowMark));
+                        } else if (clsName.toLowerCase().contains("battery") || clsName.toLowerCase().contains("transformer")) {
+                            layerArr.add(new JsonPrimitive("i:gregtech:iconsets/overlay_energy_out"));
+                        } else {
+                            layerArr.add(new JsonPrimitive("i:gregtech:iconsets/overlay_screen" + glowMark));
+                        }
+                    } else if (s == outputFacing && gtBasicMachineClass != null && gtBasicMachineClass.isInstance(mte)) {
+                        layerArr.add(new JsonPrimitive("i:gregtech:iconsets/overlay_pipe_out"));
+                    } else if (s == 1 && folder != null) {
+                        layerArr.add(new JsonPrimitive("i:gregtech:basicmachines/" + folder + "/overlay_top" + suffix));
+                    } else if (s >= 2 && folder != null) {
+                        layerArr.add(new JsonPrimitive("i:gregtech:basicmachines/" + folder + "/overlay_side" + suffix));
+                    }
+                    candidate.add(layerArr);
+                }
+                sidesArr = candidate;
+            }
+
+            if (sidesArr != null) {
+                obj.add("sides", sidesArr);
+            }
             return obj;
         } catch (Throwable ignored) {
             return null;
@@ -563,6 +719,87 @@ public class TileVisualInspector {
                 }
             }
             obj.add("conduits", strands);
+            return obj;
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    private static JsonObject inspectForestryWood(TileEntity te, int localIdx) {
+        try {
+            Object wt = forestryGetWoodType != null ? forestryGetWoodType.invoke(te) : null;
+            if (wt == null) return null;
+            String wood = wt.toString().toLowerCase();
+            int meta = te.getBlockMetadata();
+            int axis = meta & 12; // 0 = Y, 4 = X, 8 = Z
+            String bark = "i:forestry:wood/bark." + wood;
+            String heart = "i:forestry:wood/heart." + wood;
+
+            JsonArray sides = new JsonArray();
+            for (int s = 0; s < 6; s++) {
+                JsonArray arr = new JsonArray();
+                boolean isEnd = (axis == 0 && (s == 0 || s == 1))
+                    || (axis == 4 && (s == 4 || s == 5))
+                    || (axis == 8 && (s == 2 || s == 3));
+                arr.add(new JsonPrimitive(isEnd ? heart : bark));
+                sides.add(arr);
+            }
+
+            JsonObject obj = new JsonObject();
+            obj.addProperty("idx", localIdx);
+            obj.addProperty("type", "te_faces");
+            obj.add("sides", sides);
+            return obj;
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    private static JsonObject inspectForestryLeaves(TileEntity te, int localIdx) {
+        try {
+            int rgb = 0x4e9a3d;
+            if (forestryGetFoliageColor != null) {
+                Object val = forestryGetFoliageColor.invoke(te, (Object) null);
+                if (val instanceof Number) {
+                    int c = ((Number) val).intValue() & 0xffffff;
+                    if (c != 0) rgb = c;
+                }
+            }
+            String tex = String.format("i:forestry:leaves/deciduous.fancy#%06x", rgb);
+            JsonArray sides = new JsonArray();
+            for (int s = 0; s < 6; s++) {
+                JsonArray arr = new JsonArray();
+                arr.add(new JsonPrimitive(tex));
+                sides.add(arr);
+            }
+
+            JsonObject obj = new JsonObject();
+            obj.addProperty("idx", localIdx);
+            obj.addProperty("type", "te_faces");
+            obj.addProperty("cutout", true);
+            obj.add("sides", sides);
+            return obj;
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    private static JsonObject inspectStorageDrawer(TileEntity te, int localIdx) {
+        try {
+            int dir = drawersGetDirection != null ? ((Number) drawersGetDirection.invoke(te)).intValue() : 3;
+            if (dir < 2 || dir > 5) dir = 3;
+            JsonArray sides = new JsonArray();
+            for (int s = 0; s < 6; s++) {
+                JsonArray arr = new JsonArray();
+                arr.add(new JsonPrimitive(
+                    s == dir ? "i:storagedrawers:drawers_oak_front_1" : "i:storagedrawers:drawers_oak_side"
+                ));
+                sides.add(arr);
+            }
+            JsonObject obj = new JsonObject();
+            obj.addProperty("idx", localIdx);
+            obj.addProperty("type", "te_faces");
+            obj.add("sides", sides);
             return obj;
         } catch (Throwable ignored) {
             return null;

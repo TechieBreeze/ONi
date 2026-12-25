@@ -15,7 +15,9 @@ export interface WorldConduitStrand {
 export interface WorldTileVisual {
     /** Local subchunk voxel index: y*256 + z*16 + x (0..4095) */
     idx: number
-    type: "gt_machine" | "gt_pipe" | "gt_frame" | "eio_conduit"
+    type: "gt_machine" | "gt_pipe" | "gt_frame" | "eio_conduit" | "te_faces"
+    /** True when te_faces should render on alpha-cutout layer (e.g. Forestry TileLeaves) */
+    cutout?: boolean
     /** GT tier: -2=Steel, -1=Bronze, 0=ULV, 1=LV, 2=MV, 3=HV, 4=EV, 5=IV, 6=LuV, 7=ZPM, 8=UV */
     tier?: number
     /** ForgeDirection ordinal: 0=-Y, 1=+Y, 2=-Z(N), 3=+Z(S), 4=-X(W), 5=+X(E) */

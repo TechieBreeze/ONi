@@ -1175,7 +1175,7 @@ function parseArgs(argv) {
     out: path.resolve(process.cwd(), "backend/data/world"),
     snapshot: "",
     token: "",
-    maxTiles: 4500,
+    maxTiles: 5000,
     includeResourcePacks: false,
   }
   for (let i = 2; i < argv.length; i++) {
@@ -1338,10 +1338,14 @@ async function main() {
     validBlocks[blockId] = cleaned
   }
 
-  // Always pack ALL GT5u / GTNH addon iconset textures so BaseMetaTileEntity.getTexture()
-  // resolves EVERY machine hull, overlay, hatch, bus, and cover dynamically!
+  // Always pack ALL GT5u / GTNH addon iconset + basicmachines overlays + Forestry wood/leaves!
   for (const k of texIndex.keys()) {
-    if (k.includes(":iconsets/") && !k.includes("_glow") && usedTileKeys.size < args.maxTiles) {
+    const mustKeep =
+      (k.includes(":iconsets/") && !k.includes("_glow")) ||
+      (k.startsWith("gregtech:basicmachines/") && !k.includes("_glow")) ||
+      k.startsWith("forestry:wood/") ||
+      k.startsWith("forestry:leaves/")
+    if (mustKeep && usedTileKeys.size < args.maxTiles) {
       usedTileKeys.add(k)
     }
   }

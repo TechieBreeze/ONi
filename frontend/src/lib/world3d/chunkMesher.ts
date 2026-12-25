@@ -482,6 +482,7 @@ export function buildSubChunkGeometry(
     const n = getBlockAtLocal(lx, ly, lz)
     if (n.tv) {
       if (n.tv.type === "gt_machine") return 1
+      if (n.tv.type === "te_faces") return n.tv.cutout ? 0 : 1
       if (n.tv.type === "eio_conduit" && n.tv.facade) return 1
       return 0
     }
@@ -524,7 +525,9 @@ export function buildSubChunkGeometry(
 
       const neighbor = getBlockAtLocal(nx, ny, nz)
       const neighborOccludes = neighbor.tv
-        ? neighbor.tv.type === "gt_machine" || (neighbor.tv.type === "eio_conduit" && Boolean(neighbor.tv.facade))
+        ? neighbor.tv.type === "gt_machine" ||
+          (neighbor.tv.type === "te_faces" && !neighbor.tv.cutout) ||
+          (neighbor.tv.type === "eio_conduit" && Boolean(neighbor.tv.facade))
         : Boolean(neighbor.app && neighbor.app.occludes)
 
       if (neighborOccludes && layer !== "cutout") continue
@@ -668,6 +671,24 @@ export function buildSubChunkGeometry(
           if (tv.type === "gt_frame") {
             const uv = atlas.getTintedMetalUv(tv.color || "#94a3b8")
             emitHollowFrame(opBuf, uv, wx, wy, wz)
+            continue
+          }
+
+          if (tv.type === "te_faces" && tv.sides && tv.sides.length === 6) {
+            const baseFaces: [FaceUV, FaceUV, FaceUV, FaceUV, FaceUV, FaceUV] = [
+              app.faces[0], app.faces[1], app.faces[2],
+              app.faces[3], app.faces[4], app.faces[5],
+            ]
+            for (let f = 0; f < 6; f++) {
+              const forgeDir = FORGE_DIR_TO_FACE[f]
+              const rawLayers = tv.sides[forgeDir] || []
+              if (rawLayers.length > 0) {
+                const resolved = atlas.resolveGtLayer(rawLayers[0], f)
+                if (resolved) baseFaces[f] = resolved.uv
+              }
+            }
+            const layer = tv.cutout ? "cutout" : "opaque"
+            emitCulledCube(tv.cutout ? cutBuf : opBuf, baseFaces, layer, false, selfId, x, y, z, wx, wy, wz)
             continue
           }
 
