@@ -56,12 +56,6 @@ function isAuthorizedSync(req: express.Request, config: Config): boolean {
     return false
 }
 
-function isAuthorizedUser(req: express.Request): boolean {
-    const token = extractToken(req)
-    if (!token) return false
-    return Global.user.list.some(u => u.token === token)
-}
-
 export function registerWorldHttpRoutes(app: express.Express, config: Config): void {
     // 1. Companion Mod (or OC) pushes 3D subchunks, GT machines, and player frames
     app.post("/api/world/sync", (req, res) => {
@@ -99,12 +93,8 @@ export function registerWorldHttpRoutes(app: express.Express, config: Config): v
         })
     })
 
-    // 1b. Active /world3d viewer presence heartbeat (allows GTNH mod to enter standby when 0 viewers)
+    // 1b. Active /world3d viewer presence heartbeat (public so anonymous 3D viewers also wake up GTNH sync)
     app.post("/api/world/viewer/ping", (req, res) => {
-        if (!isAuthorizedUser(req)) {
-            res.status(401).json({ ok: false, error: "Unauthorized" })
-            return
-        }
         const viewerId = typeof req.body?.viewerId === "string" && req.body.viewerId.trim()
             ? req.body.viewerId.trim().slice(0, 64)
             : "anon"
@@ -113,21 +103,13 @@ export function registerWorldHttpRoutes(app: express.Express, config: Config): v
     })
 
     app.post("/api/world/viewer/leave", (req, res) => {
-        if (!isAuthorizedUser(req)) {
-            res.status(401).json({ ok: false, error: "Unauthorized" })
-            return
-        }
         const viewerId = typeof req.body?.viewerId === "string" ? req.body.viewerId.trim().slice(0, 64) : ""
         const activeViewers = Global.world.removeViewer(viewerId)
         res.json({ ok: true, activeViewers })
     })
 
-    // 2. Lazy per-dimension gzipped fetch (only loads the active dimension on demand!)
+    // 2. Lazy per-dimension gzipped fetch (public read-only for /world3d without token)
     app.get("/api/world/dim/:dim", (req, res) => {
-        if (!isAuthorizedSync(req, config)) {
-            res.status(401).json({ ok: false, error: "Unauthorized" })
-            return
-        }
         const dim = Number(req.params.dim)
         if (!Number.isFinite(dim)) {
             res.status(400).json({ ok: false, error: "Invalid dim" })
@@ -146,32 +128,20 @@ export function registerWorldHttpRoutes(app: express.Express, config: Config): v
         })
     })
 
-    // 2b. Fetch lightweight metadata snapshot (used to restore live world after exiting local demo)
-    app.get("/api/world/meta", (req, res) => {
-        if (!isAuthorizedSync(req, config)) {
-            res.status(401).json({ ok: false, error: "Unauthorized" })
-            return
-        }
+    // 2b. Fetch lightweight metadata snapshot (public read-only for anonymous /world3d init & demo exit)
+    app.get("/api/world/meta", (_req, res) => {
         res.json({ ok: true, snapshot: Global.world.getMetadataSnapshot() })
     })
 
-    // 2c. Fetch current 3D snapshot (optional ?dim=0, gzipped)
+    // 2c. Fetch current 3D snapshot (optional ?dim=0, gzipped, public read-only)
     app.get("/api/world/snapshot", (req, res) => {
-        if (!isAuthorizedSync(req, config)) {
-            res.status(401).json({ ok: false, error: "Unauthorized" })
-            return
-        }
         const dim = req.query.dim !== undefined ? Number(req.query.dim) : undefined
         const snapshot = Global.world.getSnapshot(Number.isFinite(dim) ? dim : undefined)
         sendJsonCompressed(req, res, { ok: true, demoActive: false, snapshot })
     })
 
-    // 3. Return isolated client-local GTNH 3D demo factory snapshot (NEVER overwrites live server state or affects other devices!)
+    // 3. Return isolated client-local GTNH 3D demo factory snapshot (read-only, never affects live server or other devices)
     app.post("/api/world/demo", (req, res) => {
-        if (!isAuthorizedUser(req)) {
-            res.status(401).json({ ok: false, error: "Unauthorized user token" })
-            return
-        }
         const action = req.body?.action || "start"
         if (action === "stop" || action === "clear") {
             res.json({ ok: true, demoActive: false, localOnly: true, snapshot: Global.world.getMetadataSnapshot() })

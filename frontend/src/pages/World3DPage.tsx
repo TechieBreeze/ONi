@@ -69,6 +69,8 @@ export default function World3DPage() {
   const setShaderMode = useWorldStore((s) => s.setShaderMode)
   const setTimeOfDay = useWorldStore((s) => s.setTimeOfDay)
   const setShowMachineOverlays = useWorldStore((s) => s.setShowMachineOverlays)
+  const setSnapshot = useWorldStore((s) => s.setSnapshot)
+  const applyDelta = useWorldStore((s) => s.applyDelta)
   const enterLocalDemo = useWorldStore((s) => s.enterLocalDemo)
   const exitLocalDemo = useWorldStore((s) => s.exitLocalDemo)
   const mergeDimData = useWorldStore((s) => s.mergeDimData)
@@ -116,10 +118,11 @@ export default function World3DPage() {
     }
   }, [])
 
-  // Active viewer presence heartbeat: wakes GTNH mod from low-bandwidth standby while /world3d is open & visible
+  // Active viewer presence heartbeat: wakes GTNH mod from low-bandwidth standby while /world3d is open & visible (works without login token!)
   useEffect(() => {
-    if (!token) return
     const base = resolveHttpBase(endpoint)
+    const authHeaders: Record<string, string> = { "Content-Type": "application/json" }
+    if (token) authHeaders.Authorization = `Bearer ${token}`
     const viewerId =
       typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
         ? crypto.randomUUID()
@@ -129,7 +132,7 @@ export default function World3DPage() {
       if (document.visibilityState === "hidden") return
       void fetch(`${base}/api/world/viewer/ping`, {
         method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        headers: authHeaders,
         body: JSON.stringify({ viewerId }),
       }).catch(() => {})
     }
@@ -137,7 +140,7 @@ export default function World3DPage() {
     const sendLeave = () => {
       void fetch(`${base}/api/world/viewer/leave`, {
         method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        headers: authHeaders,
         body: JSON.stringify({ viewerId }),
         keepalive: true,
       }).catch(() => {})
@@ -161,18 +164,86 @@ export default function World3DPage() {
     }
   }, [endpoint, token])
 
-  // True on-demand lazy dimension loader: fetches gzipped subchunks/machines ONLY for the currently viewed dimension!
+  // Public bootstrap & lightweight live polling when visiting /world3d without a login token (no WebSocket auth needed!)
   useEffect(() => {
-    if (!token || localDemoMode || loadedDims[selectedDim]) return
+    if (localDemoMode) return
     let cancelled = false
     const base = resolveHttpBase(endpoint)
+    const headers: Record<string, string> = token ? { Authorization: `Bearer ${token}` } : {}
+
+    const fetchMeta = async (isInitial: boolean) => {
+      if (document.visibilityState === "hidden" && !isInitial) return
+      try {
+        const res = await fetch(`${base}/api/world/meta`, { headers })
+        if (!res.ok) return
+        const json = await res.json()
+        if (cancelled || !json?.ok || !json.snapshot) return
+        if (isInitial) {
+          setSnapshot(json.snapshot)
+        } else {
+          applyDelta({
+            dimensions: json.snapshot.dimensions,
+            players: json.snapshot.players,
+            warps: json.snapshot.warps,
+            dimChunkCounts: json.snapshot.dimChunkCounts,
+            dimForceCounts: json.snapshot.dimForceCounts,
+            dimMachineCounts: json.snapshot.dimMachineCounts,
+            serverTick: json.snapshot.serverTick,
+            tps: json.snapshot.tps,
+            updatedAt: json.snapshot.updatedAt,
+          })
+        }
+      } catch {
+        // ignore transient network errors
+      }
+    }
+
+    // Always bootstrap metadata over HTTP if WebSocket hasn't populated dimensions yet (e.g. anonymous visitor)
+    if (!token || useWorldStore.getState().dimensions.length === 0) {
+      void fetchMeta(true)
+    }
+
+    // For anonymous visitors without WebSocket, poll lightweight metadata (5s) + active dim (12s) while tab is visible
+    if (token) return () => { cancelled = true }
+
+    const metaTimer = window.setInterval(() => {
+      void fetchMeta(false)
+    }, 5000)
+
+    const dimTimer = window.setInterval(() => {
+      if (document.visibilityState === "hidden") return
+      const curDim = useWorldStore.getState().selectedDim
+      void fetch(`${base}/api/world/dim/${curDim}`, { headers })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((json) => {
+          if (cancelled || !json?.ok) return
+          mergeDimData(curDim, json.subChunks || [], json.machines || [], {
+            dimChunkCounts: json.dimChunkCounts,
+            dimForceCounts: json.dimForceCounts,
+            dimMachineCounts: json.dimMachineCounts,
+          })
+        })
+        .catch(() => {})
+    }, 12000)
+
+    return () => {
+      cancelled = true
+      window.clearInterval(metaTimer)
+      window.clearInterval(dimTimer)
+    }
+  }, [endpoint, token, localDemoMode, setSnapshot, applyDelta, mergeDimData])
+
+  // True on-demand lazy dimension loader: fetches gzipped subchunks/machines ONLY for the currently viewed dimension!
+  useEffect(() => {
+    if (localDemoMode || loadedDims[selectedDim]) return
+    let cancelled = false
+    const base = resolveHttpBase(endpoint)
+    const headers: Record<string, string> = token ? { Authorization: `Bearer ${token}` } : {}
     setLoadingDim(selectedDim)
 
     void (async () => {
       try {
-        const res = await fetch(`${base}/api/world/dim/${selectedDim}`, {
-          headers: { Authorization: `Bearer ${token}` },
-        })
+        const res = await fetch(`${base}/api/world/dim/${selectedDim}`, { headers })
         if (!res.ok) return
         const json = await res.json()
         if (cancelled || !json?.ok) return
@@ -191,7 +262,7 @@ export default function World3DPage() {
     return () => {
       cancelled = true
     }
-  }, [selectedDim, loadedDims, token, endpoint, mergeDimData, setLoadingDim])
+  }, [selectedDim, loadedDims, localDemoMode, token, endpoint, mergeDimData, setLoadingDim])
 
   // Sync store data into Three.js scene
   useEffect(() => {
@@ -349,19 +420,14 @@ export default function World3DPage() {
   }
 
   const handleLoadDemo = async () => {
-    if (!token) {
-      snackbar({ message: "请先登录 ONi 后再加载示范场景", autoCloseDelay: 3000 })
-      return
-    }
     setDemoLoading(true)
     try {
       const base = resolveHttpBase(endpoint)
+      const headers: Record<string, string> = { "Content-Type": "application/json" }
+      if (token) headers.Authorization = `Bearer ${token}`
       const res = await fetch(`${base}/api/world/demo`, {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
-        },
+        headers,
         body: JSON.stringify({ action: "start" }),
       })
       const json = await res.json()
@@ -384,9 +450,8 @@ export default function World3DPage() {
     setDemoLoading(true)
     try {
       const base = resolveHttpBase(endpoint)
-      const res = await fetch(`${base}/api/world/meta`, {
-        headers: { Authorization: `Bearer ${token}` },
-      })
+      const headers: Record<string, string> = token ? { Authorization: `Bearer ${token}` } : {}
+      const res = await fetch(`${base}/api/world/meta`, { headers })
       const json = res.ok ? await res.json() : null
       exitLocalDemo(json?.snapshot)
       setTimeout(() => engineRef.current?.recenterOnWorld(), 200)
