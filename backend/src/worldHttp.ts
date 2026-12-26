@@ -93,10 +93,20 @@ export function registerWorldHttpRoutes(app: express.Express, config: Config): v
             ok: true,
             ...stats,
             instanceId: SERVER_INSTANCE_ID,
-            needResync: Global.world.subChunks.size === 0,
+            needResync: Global.world.consumeResyncNeeded(),
             activeViewers: Global.world.getActiveViewerCount(),
             serverTime: Date.now()
         })
+    })
+
+    // 1a. Allow authenticated user to trigger a clean full resync from GTNH server mod
+    app.post("/api/world/resync", (req, res) => {
+        if (!isAuthorizedUser(req)) {
+            res.status(401).json({ ok: false, error: "Unauthorized" })
+            return
+        }
+        Global.world.requestResync()
+        res.json({ ok: true })
     })
 
     // 1b. Active /world3d viewer presence heartbeat (allows GTNH mod to enter standby when 0 viewers)

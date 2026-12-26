@@ -3,7 +3,8 @@ import { loggerGlobal as logger } from "../logger.js"
 import { wsWebBroadcast } from "../websocket.js"
 import { newServerToWebMessage, worldModel } from "@oni/interface"
 
-const MAX_SUBCHUNKS = 8192
+const MAX_SUBCHUNKS = 12288
+const MAX_SUBCHUNKS_PER_DIM = 3072
 
 function subChunkKey(dim: number, cx: number, cy: number, cz: number): string {
     return `${dim}:${cx}:${cy}:${cz}`
@@ -356,6 +357,7 @@ let world = {
     players: new Map<string, worldModel.WorldPlayer>(),
     warps: new Map<string, worldModel.WorldWarp>(),
     activeViewers: new Map<string, number>(),
+    pendingResync: false,
     lastWarpsDigest: "",
     serverTick: 0,
     tps: 20.0,
@@ -384,6 +386,86 @@ let world = {
     getActiveViewerCount(): number {
         this.pruneViewers()
         return this.activeViewers.size
+    },
+
+    requestResync() {
+        this.pendingResync = true
+    },
+
+    consumeResyncNeeded(): boolean {
+        if (this.subChunks.size === 0) return true
+        if (this.pendingResync) {
+            this.pendingResync = false
+            return true
+        }
+        return false
+    },
+
+    evictSubChunksIfNeeded(touchedDims: Set<number>): string[] {
+        const evicted: string[] = []
+        // 1. Per-dimension cap: never allow one exploration dimension (e.g. Moon/Overworld) to crowd out bases.
+        for (const dim of touchedDims) {
+            let dimCount = 0
+            for (const sc of this.subChunks.values()) {
+                if (sc.dim === dim) dimCount++
+            }
+            if (dimCount <= MAX_SUBCHUNKS_PER_DIM) continue
+            let excess = dimCount - MAX_SUBCHUNKS_PER_DIM
+            // First pass: evict oldest non-forceLoaded subchunks in this dimension
+            for (const [k, sc] of this.subChunks.entries()) {
+                if (excess <= 0) break
+                if (sc.dim === dim && !sc.forceLoaded) {
+                    this.subChunks.delete(k)
+                    evicted.push(k)
+                    excess--
+                }
+            }
+            // Fallback pass: only if forceLoaded alone exceeds per-dim cap
+            for (const [k, sc] of this.subChunks.entries()) {
+                if (excess <= 0) break
+                if (sc.dim === dim) {
+                    this.subChunks.delete(k)
+                    evicted.push(k)
+                    excess--
+                }
+            }
+        }
+
+        // 2. Global cap: always evict oldest non-forceLoaded subchunks from the largest non-forceLoaded dimension first
+        while (this.subChunks.size > MAX_SUBCHUNKS) {
+            const nonForceByDim = new Map<number, number>()
+            for (const sc of this.subChunks.values()) {
+                if (!sc.forceLoaded) {
+                    nonForceByDim.set(sc.dim, (nonForceByDim.get(sc.dim) ?? 0) + 1)
+                }
+            }
+            let targetDim: number | null = null
+            let maxCount = 0
+            for (const [d, c] of nonForceByDim.entries()) {
+                if (c > maxCount) {
+                    maxCount = c
+                    targetDim = d
+                }
+            }
+            let victimKey: string | undefined
+            if (targetDim !== null) {
+                for (const [k, sc] of this.subChunks.entries()) {
+                    if (sc.dim === targetDim && !sc.forceLoaded) {
+                        victimKey = k
+                        break
+                    }
+                }
+            } else {
+                victimKey = this.subChunks.keys().next().value
+            }
+            if (victimKey !== undefined) {
+                this.subChunks.delete(victimKey)
+                evicted.push(victimKey)
+            } else {
+                break
+            }
+        }
+        return evicted
     },
 
     getDimCounts(): {
@@ -493,6 +575,7 @@ let world = {
 
         if (payload.subChunks && payload.subChunks.length > 0) {
             const changed: worldModel.WorldSubChunk[] = []
+            const touchedDims = new Set<number>()
             for (const sc of payload.subChunks) {
                 const key = subChunkKey(sc.dim, sc.cx, sc.cy, sc.cz)
                 const prev = this.subChunks.get(key)
@@ -501,16 +584,16 @@ let world = {
                     if (prev) this.subChunks.delete(key)
                     this.subChunks.set(key, sc)
                     changed.push(sc)
+                    touchedDims.add(sc.dim)
                     if (!this.dimensions.has(sc.dim)) {
                         this.dimensions.set(sc.dim, { dim: sc.dim, name: `DIM ${sc.dim}` })
                         outDelta.dimensions = Array.from(this.dimensions.values())
                     }
                 }
             }
-            while (this.subChunks.size > MAX_SUBCHUNKS) {
-                const oldestKey = this.subChunks.keys().next().value
-                if (oldestKey !== undefined) this.subChunks.delete(oldestKey)
-                else break
+            const evicted = this.evictSubChunksIfNeeded(touchedDims)
+            if (evicted.length > 0) {
+                outDelta.removedSubChunks = [...(outDelta.removedSubChunks ?? []), ...evicted]
             }
             if (changed.length > 0) {
                 outDelta.subChunks = changed
