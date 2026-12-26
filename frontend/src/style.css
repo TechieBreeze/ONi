@@ -206,9 +206,12 @@ mdui-top-app-bar:not([shrink]) {
   align-items: center;
   justify-content: center;
   gap: 0.3rem;
+  border: none;
+  outline: none;
+  font-family: inherit;
   color: rgb(var(--mdui-color-on-surface-variant));
   background-color: transparent;
-  transition: background-color 0.16s ease, color 0.16s ease;
+  transition: background-color 0.16s ease, color 0.16s ease, box-shadow 0.16s ease;
   cursor: pointer;
 }
 
@@ -218,6 +221,7 @@ mdui-top-app-bar:not([shrink]) {
 }
 
 .w3d-btn-tonal {
+  border: none;
   background-color: rgba(var(--mdui-color-secondary-container), 0.85);
   color: rgb(var(--mdui-color-on-secondary-container));
 }
@@ -227,6 +231,7 @@ mdui-top-app-bar:not([shrink]) {
 }
 
 .w3d-btn-primary {
+  border: none;
   background-color: rgb(var(--mdui-color-primary-container));
   color: rgb(var(--mdui-color-on-primary-container));
   font-weight: 600;
@@ -237,6 +242,7 @@ mdui-top-app-bar:not([shrink]) {
 }
 
 .w3d-btn-filled {
+  border: none;
   background-color: rgb(var(--mdui-color-primary));
   color: rgb(var(--mdui-color-on-primary));
   font-weight: 600;
@@ -248,11 +254,18 @@ mdui-top-app-bar:not([shrink]) {
 
 .w3d-select,
 .w3d-input {
-  background-color: rgba(var(--mdui-color-surface-container-highest), 0.72);
+  background-color: rgba(var(--mdui-color-surface-container-highest), 0.78);
   color: rgb(var(--mdui-color-on-surface));
-  border: 1px solid rgba(var(--mdui-color-outline-variant), 0.65);
+  border: 1px solid rgba(var(--mdui-color-outline-variant), 0.55);
+  font-family: inherit;
   outline: none;
   transition: border-color 0.16s ease, background-color 0.16s ease;
+}
+
+.w3d-select {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .w3d-select:focus,
@@ -266,8 +279,10 @@ mdui-top-app-bar:not([shrink]) {
 }
 
 .w3d-item {
-  background-color: rgba(var(--mdui-color-surface-container-highest), 0.52);
+  background-color: rgba(var(--mdui-color-surface-container-highest), 0.55);
   border: 1px solid transparent;
+  font-family: inherit;
+  outline: none;
   color: rgb(var(--mdui-color-on-surface));
   transition: background-color 0.15s ease, border-color 0.15s ease;
 }
