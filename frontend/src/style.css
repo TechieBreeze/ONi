@@ -167,3 +167,135 @@ mdui-top-app-bar:not([shrink]) {
   opacity: 0;
   pointer-events: none;
 }
+
+/* ── 3D World MD3 Theme-Adaptive Surfaces ───────────────────── */
+.w3d-frame {
+  border: 1px solid rgba(var(--mdui-color-outline-variant), 0.7);
+  background-color: rgb(var(--mdui-color-surface-container-lowest));
+}
+
+.w3d-surface {
+  background-color: rgba(var(--mdui-color-surface-container), 0.88);
+  color: rgb(var(--mdui-color-on-surface));
+  border: 1px solid rgba(var(--mdui-color-outline-variant), 0.72);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.12);
+}
+
+.w3d-surface-high {
+  background-color: rgba(var(--mdui-color-surface-container-high), 0.92);
+  color: rgb(var(--mdui-color-on-surface));
+  border: 1px solid rgba(var(--mdui-color-outline-variant), 0.72);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.16);
+}
+
+.w3d-subtle {
+  background-color: rgba(var(--mdui-color-surface-container-highest), 0.72);
+  color: rgb(var(--mdui-color-on-surface));
+}
+
+.w3d-muted {
+  color: rgb(var(--mdui-color-on-surface-variant));
+}
+
+.w3d-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.3rem;
+  color: rgb(var(--mdui-color-on-surface-variant));
+  background-color: transparent;
+  transition: background-color 0.16s ease, color 0.16s ease;
+  cursor: pointer;
+}
+
+.w3d-btn:hover {
+  background-color: rgba(var(--mdui-color-on-surface), 0.08);
+  color: rgb(var(--mdui-color-on-surface));
+}
+
+.w3d-btn-tonal {
+  background-color: rgba(var(--mdui-color-secondary-container), 0.85);
+  color: rgb(var(--mdui-color-on-secondary-container));
+}
+
+.w3d-btn-tonal:hover {
+  background-color: rgb(var(--mdui-color-secondary-container));
+}
+
+.w3d-btn-primary {
+  background-color: rgb(var(--mdui-color-primary-container));
+  color: rgb(var(--mdui-color-on-primary-container));
+  font-weight: 600;
+}
+
+.w3d-btn-primary:hover {
+  filter: brightness(0.97);
+}
+
+.w3d-btn-filled {
+  background-color: rgb(var(--mdui-color-primary));
+  color: rgb(var(--mdui-color-on-primary));
+  font-weight: 600;
+}
+
+.w3d-btn-filled:hover {
+  filter: brightness(1.06);
+}
+
+.w3d-select,
+.w3d-input {
+  background-color: rgba(var(--mdui-color-surface-container-highest), 0.72);
+  color: rgb(var(--mdui-color-on-surface));
+  border: 1px solid rgba(var(--mdui-color-outline-variant), 0.65);
+  outline: none;
+  transition: border-color 0.16s ease, background-color 0.16s ease;
+}
+
+.w3d-select:focus,
+.w3d-input:focus {
+  border-color: rgb(var(--mdui-color-primary));
+}
+
+.w3d-select option {
+  background-color: rgb(var(--mdui-color-surface-container-high));
+  color: rgb(var(--mdui-color-on-surface));
+}
+
+.w3d-item {
+  background-color: rgba(var(--mdui-color-surface-container-highest), 0.52);
+  border: 1px solid transparent;
+  color: rgb(var(--mdui-color-on-surface));
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.w3d-item:hover {
+  background-color: rgba(var(--mdui-color-surface-container-highest), 0.92);
+}
+
+.w3d-item-selected {
+  background-color: rgba(var(--mdui-color-primary-container), 0.72);
+  color: rgb(var(--mdui-color-on-primary-container));
+  border-color: rgba(var(--mdui-color-primary), 0.45);
+}
+
+.w3d-divider {
+  border-color: rgba(var(--mdui-color-outline-variant), 0.65);
+}
+
+.w3d-progress-track {
+  background-color: rgba(var(--mdui-color-surface-container-highest), 0.95);
+}
+
+.w3d-progress-fill {
+  background-color: rgb(var(--mdui-color-primary));
+}
+
+.w3d-diag {
+  background-color: rgba(var(--mdui-color-surface-container-lowest), 0.82);
+  border: 1px solid rgba(var(--mdui-color-outline-variant), 0.65);
+  color: rgb(var(--mdui-color-on-surface));
+}

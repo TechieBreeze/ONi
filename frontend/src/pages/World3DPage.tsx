@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react"
 import { snackbar } from "mdui"
+import "mdui/components/icon.js"
+import "mdui/components/button.js"
 import type { worldModel } from "@oni/interface"
 import { useAuthStore } from "../stores/useAuthStore"
 import { useWorldStore, type CameraMode, type ShaderMode } from "../stores/useWorldStore"
@@ -32,6 +34,8 @@ function formatHour(h: number): string {
   const mm = Math.floor((h - Math.floor(h)) * 60)
   return `${String(hh).padStart(2, "0")}:${String(mm).padStart(2, "0")}`
 }
+
+type SidebarTab = "machines" | "warps" | "players"
 
 export default function World3DPage() {
   const containerRef = useRef<HTMLDivElement>(null)
@@ -75,7 +79,9 @@ export default function World3DPage() {
   const setLoadingDim = useWorldStore((s) => s.setLoadingDim)
 
   const [sidebarOpen, setSidebarOpen] = useState(true)
+  const [sidebarTab, setSidebarTab] = useState<SidebarTab>("machines")
   const [machineFilter, setMachineFilter] = useState<"all" | "active" | "error">("all")
+  const [machineQuery, setMachineQuery] = useState("")
   const [warpQuery, setWarpQuery] = useState("")
   const [demoLoading, setDemoLoading] = useState(false)
   const [pointerLocked, setPointerLocked] = useState(false)
@@ -191,7 +197,7 @@ export default function World3DPage() {
     return () => {
       cancelled = true
     }
-  }, [selectedDim, loadedDims, token, endpoint, mergeDimData, setLoadingDim])
+  }, [selectedDim, loadedDims, localDemoMode, token, endpoint, mergeDimData, setLoadingDim])
 
   // Sync store data into Three.js scene
   useEffect(() => {
@@ -240,12 +246,26 @@ export default function World3DPage() {
     return { total, forceLoaded }
   }, [subChunks, selectedDim])
 
+  const allDimMachines = useMemo(
+    () => Object.values(machines).filter((m) => m.dim === selectedDim),
+    [machines, selectedDim]
+  )
+
   const dimMachines = useMemo(() => {
-    const list = Object.values(machines).filter((m) => m.dim === selectedDim)
-    if (machineFilter === "active") return list.filter((m) => m.active && !m.hasError)
-    if (machineFilter === "error") return list.filter((m) => m.hasError)
+    const q = machineQuery.trim().toLowerCase()
+    let list = allDimMachines
+    if (machineFilter === "active") list = list.filter((m) => m.active && !m.hasError)
+    else if (machineFilter === "error") list = list.filter((m) => m.hasError)
+    if (q) {
+      list = list.filter(
+        (m) =>
+          m.name.toLowerCase().includes(q) ||
+          m.kind.toLowerCase().includes(q) ||
+          `${m.x},${m.y},${m.z}`.includes(q)
+      )
+    }
     return list
-  }, [machines, selectedDim, machineFilter])
+  }, [allDimMachines, machineFilter, machineQuery])
 
   const dimPlayers = useMemo(
     () => Object.values(players).filter((p) => p.dim === selectedDim),
@@ -264,7 +284,6 @@ export default function World3DPage() {
   }, [warps, warpQuery, dimNameMap])
 
   // Prioritize dimensions with force-loaded chunks + machines + online players
-  // Uses lightweight server-side dimChunkCounts so unloaded dims still show exact stats!
   const sortedDimensions = useMemo(() => {
     const chunkCounts = new Map<number, number>()
     const forceCounts = new Map<number, number>()
@@ -398,530 +417,630 @@ export default function World3DPage() {
     }
   }
 
-  const isEmpty = dimStats.total === 0 && dimMachines.length === 0 && dimPlayers.length === 0
+  const isEmpty = dimStats.total === 0 && allDimMachines.length === 0 && dimPlayers.length === 0
 
   return (
-    <div className="relative w-full h-full overflow-hidden bg-slate-950 select-none">
-      {/* Three.js WebGL Viewport */}
-      <div
-        ref={containerRef}
-        className={`w-full h-full ${
-          cameraMode === "fly"
-            ? pointerLocked
-              ? "cursor-none"
-              : "cursor-crosshair"
-            : "cursor-grab active:cursor-grabbing"
-        }`}
-      />
+    <div className="w-full h-full p-2 pt-0 select-none box-border">
+      <div className="w3d-frame relative w-full h-full rounded-2xl overflow-hidden">
+        {/* Three.js WebGL Viewport */}
+        <div
+          ref={containerRef}
+          className={`w-full h-full ${
+            cameraMode === "fly"
+              ? pointerLocked
+                ? "cursor-none"
+                : "cursor-crosshair"
+              : "cursor-grab active:cursor-grabbing"
+          }`}
+        />
 
-      {/* Vanilla Minecraft Center Crosshair when PointerLock is active */}
-      {pointerLocked && (
-        <div className="pointer-events-none absolute inset-0 flex items-center justify-center z-20">
-          <div className="relative w-5 h-5">
-            <div className="absolute left-1/2 top-0 -translate-x-1/2 w-[2px] h-5 bg-white/90 shadow-[0_0_3px_rgba(0,0,0,0.9)]" />
-            <div className="absolute top-1/2 left-0 -translate-y-1/2 h-[2px] w-5 bg-white/90 shadow-[0_0_3px_rgba(0,0,0,0.9)]" />
+        {/* Vanilla Minecraft Center Crosshair when PointerLock is active */}
+        {pointerLocked && (
+          <div className="pointer-events-none absolute inset-0 flex items-center justify-center z-20">
+            <div className="relative w-5 h-5">
+              <div className="absolute left-1/2 top-0 -translate-x-1/2 w-[2px] h-5 bg-white/90 shadow-[0_0_3px_rgba(0,0,0,0.9)]" />
+              <div className="absolute top-1/2 left-0 -translate-y-1/2 h-[2px] w-5 bg-white/90 shadow-[0_0_3px_rgba(0,0,0,0.9)]" />
+            </div>
           </div>
-        </div>
-      )}
+        )}
 
-      {/* Top HUD Bar */}
-      <div className="pointer-events-none absolute top-3 left-3 right-3 flex flex-wrap items-center justify-between gap-2 z-10">
-        {/* Left Telemetry & Navigation */}
-        <div className="pointer-events-auto flex flex-wrap items-center gap-2 rounded-2xl bg-slate-900/82 backdrop-blur-md border border-slate-700/70 px-3 py-1.5 text-xs text-slate-100 shadow-lg">
-          <button
-            type="button"
-            onClick={() => setSidebarOpen((v) => !v)}
-            className="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 transition cursor-pointer"
-            title="切换侧边面板"
-          >
-            {sidebarOpen ? "◀ 隐藏" : "▶ 列表"}
-          </button>
-
-          {sortedDimensions.length > 0 && (
-            <select
-              value={selectedDim}
-              onChange={(e) => setSelectedDim(Number(e.target.value))}
-              className="rounded-lg bg-slate-800 border border-slate-700 px-2 py-1 text-slate-100 outline-none max-w-52"
-              title="切换维度（优先展示常加载基地）"
-            >
-              {sortedDimensions.map((d) => {
-                const mark = d.forceChunks > 0 ? "★ " : d.chunks > 0 || d.players > 0 ? "● " : ""
-                const stats =
-                  d.chunks > 0 || d.players > 0
-                    ? ` [${d.chunks}块${d.forceChunks > 0 ? `/常载${d.forceChunks}` : ""}${d.players > 0 ? `/${d.players}人` : ""}]`
-                    : ""
-                return (
-                  <option key={d.dim} value={d.dim}>
-                    {mark}{d.name} (DIM {d.dim}){stats}
-                  </option>
-                )
-              })}
-            </select>
-          )}
-
-          {/* Quick In-Game /warp Teleport Dropdown */}
-          {warps.length > 0 && (
-            <select
-              value=""
-              onChange={(e) => {
-                const w = warps.find((item) => item.name === e.target.value)
-                if (w) handleTeleportWarp(w)
-              }}
-              className="rounded-lg bg-sky-950/90 border border-sky-600/60 px-2 py-1 text-sky-200 outline-none max-w-44 cursor-pointer"
-              title="直接传送到游戏内 ServerUtilities /warp 坐标"
-            >
-              <option value="">⚡ 传送点 /warp ({warps.length})</option>
-              {warps.map((w) => (
-                <option key={w.name} value={w.name}>
-                  {w.name} · DIM {w.dim} ({w.x}, {w.y}, {w.z})
-                </option>
-              ))}
-            </select>
-          )}
-
-          <span className="px-2 py-0.5 rounded-md bg-emerald-500/20 text-emerald-300 font-mono">
-            TPS {tps.toFixed(1)}
-          </span>
-          <span className="text-slate-300">
-            子区块: <b className="text-white">{dimStats.total}</b>
-            {loadingDim === selectedDim && (
-              <span className="text-amber-300 ml-1 animate-pulse">按需加载中...</span>
-            )}
-            {loadingDim !== selectedDim && dimStats.forceLoaded > 0 && (
-              <span className="text-sky-300 ml-1">(常载 {dimStats.forceLoaded})</span>
-            )}
-          </span>
-          <span className="text-slate-300 hidden xl:inline">
-            机器: <b className="text-white">{Object.values(machines).filter((m) => m.dim === selectedDim).length}</b>
-          </span>
-          <button
-            type="button"
-            onClick={handleReloadAtlas}
-            className={`px-2 py-0.5 rounded-md text-[11px] transition cursor-pointer ${
-              atlasStatus.isRealAtlas
-                ? "bg-emerald-500/20 text-emerald-300 border border-emerald-500/40"
-                : "bg-slate-800 text-slate-300 hover:bg-slate-700"
-            }`}
-            title={
-              atlasStatus.isRealAtlas
-                ? `已加载真实 GTNH 贴图集 (${atlasStatus.tileCount} 贴图 / ${atlasStatus.blockCount} 方块映射)，点击刷新`
-                : "当前使用内置像素贴图；用 tools/extract-gtnh-atlas.mjs 提取真实贴图后点击刷新"
-            }
-          >
-            {atlasStatus.isRealAtlas ? `真实贴图 (${atlasStatus.tileCount})` : "像素贴图"}
-          </button>
-          {updatedAt > 0 && (
-            <span className="text-slate-400 hidden 2xl:inline">
-              {new Date(updatedAt).toLocaleTimeString()}
-            </span>
-          )}
-        </div>
-
-        {/* Right Shaders, Camera & Actions */}
-        <div className="pointer-events-auto flex flex-wrap items-center gap-1.5 rounded-2xl bg-slate-900/82 backdrop-blur-md border border-slate-700/70 px-2.5 py-1.5 text-xs shadow-lg">
-          {/* Shader Selector */}
-          <div className="flex items-center rounded-lg bg-slate-800/90 p-0.5 border border-slate-700/70">
-            {(
-              [
-                ["off", "无光影"],
-                ["standard", "标准光影"],
-                ["high", "高级光影"],
-              ] as [ShaderMode, string][]
-            ).map(([mode, label]) => (
-              <button
-                key={mode}
-                type="button"
-                onClick={() => setShaderMode(mode)}
-                className={`px-2 py-0.5 rounded-md transition cursor-pointer ${
-                  shaderMode === mode
-                    ? "bg-amber-400 text-slate-950 font-semibold"
-                    : "text-slate-300 hover:text-white"
-                }`}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-
-          {/* Time-of-Day Slider (only when shaders enabled) */}
-          {shaderMode !== "off" && (
-            <label className="flex items-center gap-1.5 px-2 py-0.5 rounded-lg bg-slate-800/80 text-slate-300">
-              <span className="font-mono text-[11px]">{formatHour(timeOfDay)}</span>
-              <input
-                type="range"
-                min={0}
-                max={24}
-                step={0.25}
-                value={timeOfDay}
-                onChange={(e) => setTimeOfDay(Number(e.target.value))}
-                className="w-16 accent-amber-400 cursor-pointer"
-                title="调整太阳光照时间"
-              />
-            </label>
-          )}
-
-          {/* Camera Mode */}
-          <button
-            type="button"
-            onClick={() => handleCameraSwitch("fly")}
-            className={`px-2.5 py-1 rounded-lg transition cursor-pointer ${
-              cameraMode === "fly"
-                ? "bg-sky-500 text-slate-950 font-semibold"
-                : "bg-slate-800 text-slate-300 hover:bg-slate-700"
-            }`}
-          >
-            MC漫游 (WASD)
-          </button>
-          <button
-            type="button"
-            onClick={() => handleCameraSwitch("orbit")}
-            className={`px-2.5 py-1 rounded-lg transition cursor-pointer ${
-              cameraMode === "orbit"
-                ? "bg-sky-500 text-slate-950 font-semibold"
-                : "bg-slate-800 text-slate-300 hover:bg-slate-700"
-            }`}
-          >
-            轨道视角
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setShowMachineOverlays(!showMachineOverlays)}
-            className={`px-2 py-1 rounded-lg transition cursor-pointer ${
-              showMachineOverlays
-                ? "bg-emerald-500/25 text-emerald-200 border border-emerald-500/40"
-                : "bg-slate-800 text-slate-400 hover:bg-slate-700"
-            }`}
-            title="显示或隐藏机器状态光框"
-          >
-            机器框
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              setFollowPlayerName(null)
-              engineRef.current?.recenterOnWorld()
-            }}
-            className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 transition cursor-pointer"
-            title="优先定位至当前维度的常加载基地核心"
-          >
-            回基地
-          </button>
-          {localDemoMode && (
+        {/* Top Floating MD3 Toolbar */}
+        <div className="pointer-events-none absolute top-3 left-3 right-3 flex flex-wrap items-center justify-between gap-2 z-10">
+          {/* Left Navigation & World Telemetry Bar */}
+          <div className="w3d-surface pointer-events-auto flex flex-wrap items-center gap-1.5 rounded-2xl px-2 py-1.5 text-xs">
             <button
               type="button"
-              disabled={demoLoading}
-              onClick={handleExitDemo}
-              className="px-2.5 py-1 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold transition cursor-pointer disabled:opacity-50"
-              title="退出本地示范预览，返回真实服务器世界"
+              onClick={() => setSidebarOpen((v) => !v)}
+              className={`w3d-btn h-8 px-2.5 rounded-xl ${sidebarOpen ? "w3d-btn-tonal" : ""}`}
+              title={sidebarOpen ? "收起侧边栏" : "展开侧边栏"}
             >
-              {demoLoading ? "恢复中..." : "退出示范"}
+              <mdui-icon name={sidebarOpen ? "menu_open" : "dock_to_right"} style={{ fontSize: "18px" }}></mdui-icon>
+              <span className="hidden sm:inline font-medium">列表</span>
             </button>
-          )}
-        </div>
-      </div>
 
-      {/* Left Collapsible Sidebar: Warps + Players + Machines */}
-      {sidebarOpen && (
-        <div className="absolute top-16 left-3 bottom-12 w-68 rounded-2xl bg-slate-900/84 backdrop-blur-md border border-slate-700/70 text-slate-100 flex flex-col overflow-hidden z-10 shadow-xl">
-          {/* In-Game Warps Section */}
-          <div className="p-3 border-b border-slate-800">
-            <div className="flex items-center justify-between mb-1.5">
-              <span className="text-xs font-semibold uppercase tracking-wider text-sky-300">
-                游戏传送点 /warp ({warps.length})
+            {sortedDimensions.length > 0 && (
+              <div className="relative flex items-center">
+                <mdui-icon
+                  name="public"
+                  style={{ fontSize: "16px", position: "absolute", left: "9px", pointerEvents: "none", opacity: 0.75 }}
+                ></mdui-icon>
+                <select
+                  value={selectedDim}
+                  onChange={(e) => setSelectedDim(Number(e.target.value))}
+                  className="w3d-select h-8 rounded-xl pl-7 pr-2.5 text-xs font-medium max-w-52 cursor-pointer"
+                  title="切换维度（按常加载基地优先排序）"
+                >
+                  {sortedDimensions.map((d) => {
+                    const mark = d.forceChunks > 0 ? "★ " : d.chunks > 0 || d.players > 0 ? "● " : ""
+                    const stats =
+                      d.chunks > 0 || d.players > 0
+                        ? ` (${d.chunks}块${d.players > 0 ? ` · ${d.players}人` : ""})`
+                        : ""
+                    return (
+                      <option key={d.dim} value={d.dim}>
+                        {mark}{d.name} · DIM {d.dim}{stats}
+                      </option>
+                    )
+                  })}
+                </select>
+              </div>
+            )}
+
+            {warps.length > 0 && (
+              <div className="relative flex items-center">
+                <mdui-icon
+                  name="location_on"
+                  style={{ fontSize: "16px", position: "absolute", left: "8px", pointerEvents: "none", opacity: 0.78 }}
+                ></mdui-icon>
+                <select
+                  value=""
+                  onChange={(e) => {
+                    const w = warps.find((item) => item.name === e.target.value)
+                    if (w) handleTeleportWarp(w)
+                  }}
+                  className="w3d-select h-8 rounded-xl pl-6 pr-2 text-xs font-medium max-w-40 cursor-pointer"
+                  title="传送到游戏内 ServerUtilities /warp 点"
+                >
+                  <option value="">传送点 ({warps.length})</option>
+                  {warps.map((w) => (
+                    <option key={w.name} value={w.name}>
+                      {w.name} · DIM {w.dim} ({w.x}, {w.y}, {w.z})
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+
+            <div className="h-5 w-px mx-0.5 border-l w3d-divider hidden md:block" />
+
+            {/* Compact Live Telemetry Pill */}
+            <div className="hidden md:flex items-center gap-2 px-2 py-1 rounded-xl w3d-subtle text-[11px]">
+              <span className="inline-flex items-center gap-1 font-mono font-semibold">
+                <span className={`w-2 h-2 rounded-full ${tps >= 18 ? "bg-emerald-500" : tps >= 14 ? "bg-amber-500" : "bg-red-500"}`} />
+                TPS {tps.toFixed(1)}
               </span>
-              {warps.length > 4 && (
+              <span className="opacity-35">·</span>
+              <span className="font-mono">
+                {loadingDim === selectedDim ? (
+                  <span className="animate-pulse">加载中...</span>
+                ) : (
+                  <>{dimStats.total} 块</>
+                )}
+              </span>
+              <span className="opacity-35 hidden xl:inline">·</span>
+              <span className="font-mono hidden xl:inline">{allDimMachines.length} 机器</span>
+            </div>
+
+            <button
+              type="button"
+              onClick={handleReloadAtlas}
+              className={`w3d-btn h-8 px-2.5 rounded-xl text-[11px] font-medium ${
+                atlasStatus.isRealAtlas ? "w3d-btn-tonal" : ""
+              }`}
+              title={
+                atlasStatus.isRealAtlas
+                  ? `已加载真实 GTNH 贴图集 (${atlasStatus.tileCount} 贴图 / ${atlasStatus.blockCount} 方块映射)，点击刷新`
+                  : "当前使用内置像素贴图，点击重新检测真实贴图集"
+              }
+            >
+              <mdui-icon name="layers" style={{ fontSize: "16px" }}></mdui-icon>
+              <span className="hidden lg:inline">
+                {atlasStatus.isRealAtlas ? `真实贴图 (${atlasStatus.tileCount})` : "像素贴图"}
+              </span>
+            </button>
+
+            {updatedAt > 0 && (
+              <span className="w3d-muted text-[11px] font-mono px-1 hidden 2xl:inline">
+                {new Date(updatedAt).toLocaleTimeString()}
+              </span>
+            )}
+          </div>
+
+          {/* Right Shaders, Camera & Viewport Controls */}
+          <div className="w3d-surface pointer-events-auto flex flex-wrap items-center gap-1.5 rounded-2xl px-2 py-1.5 text-xs">
+            {/* Shader Segmented Group */}
+            <div className="flex items-center rounded-xl p-0.5 w3d-subtle">
+              {(
+                [
+                  ["off", "无光影"],
+                  ["standard", "标准"],
+                  ["high", "高级"],
+                ] as [ShaderMode, string][]
+              ).map(([mode, label]) => (
+                <button
+                  key={mode}
+                  type="button"
+                  onClick={() => setShaderMode(mode)}
+                  className={`h-7 px-2.5 rounded-lg text-xs transition cursor-pointer ${
+                    shaderMode === mode ? "w3d-btn-primary shadow-xs" : "w3d-btn"
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+
+            {/* Time-of-Day Slider */}
+            {shaderMode !== "off" && (
+              <label
+                className="flex items-center gap-1.5 h-8 px-2.5 rounded-xl w3d-subtle"
+                title="调整太阳光照时间"
+              >
+                <mdui-icon
+                  name={timeOfDay >= 6 && timeOfDay <= 18 ? "light_mode" : "dark_mode"}
+                  style={{ fontSize: "15px", opacity: 0.78 }}
+                ></mdui-icon>
+                <span className="font-mono text-[11px] w-9">{formatHour(timeOfDay)}</span>
                 <input
-                  type="text"
-                  value={warpQuery}
-                  onChange={(e) => setWarpQuery(e.target.value)}
-                  placeholder="搜索..."
-                  className="w-24 rounded-md bg-slate-800 border border-slate-700 px-1.5 py-0.5 text-[11px] text-slate-100 outline-none focus:border-sky-400"
+                  type="range"
+                  min={0}
+                  max={24}
+                  step={0.25}
+                  value={timeOfDay}
+                  onChange={(e) => setTimeOfDay(Number(e.target.value))}
+                  className="w-14 cursor-pointer"
+                  style={{ accentColor: "rgb(var(--mdui-color-primary))" }}
                 />
-              )}
+              </label>
+            )}
+
+            {/* Camera Mode Segmented Group */}
+            <div className="flex items-center rounded-xl p-0.5 w3d-subtle">
+              <button
+                type="button"
+                onClick={() => handleCameraSwitch("fly")}
+                className={`h-7 px-2.5 rounded-lg text-xs inline-flex items-center gap-1 transition cursor-pointer ${
+                  cameraMode === "fly" ? "w3d-btn-primary shadow-xs" : "w3d-btn"
+                }`}
+                title="原版 MC 第一人称漫游 (WASD + Space/Shift)"
+              >
+                <mdui-icon name="sports_esports" style={{ fontSize: "15px" }}></mdui-icon>
+                <span>漫游</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => handleCameraSwitch("orbit")}
+                className={`h-7 px-2.5 rounded-lg text-xs inline-flex items-center gap-1 transition cursor-pointer ${
+                  cameraMode === "orbit" ? "w3d-btn-primary shadow-xs" : "w3d-btn"
+                }`}
+                title="鼠标拖拽轨道视角"
+              >
+                <mdui-icon name="360" style={{ fontSize: "15px" }}></mdui-icon>
+                <span>轨道</span>
+              </button>
             </div>
-            {filteredWarps.length === 0 ? (
-              <div className="text-[11px] text-slate-500">
-                {warps.length === 0 ? "尚未检测到 ServerUtilities 传送点" : "无匹配传送点"}
-              </div>
-            ) : (
-              <div className="flex flex-col gap-1 max-h-36 overflow-y-auto pr-0.5">
-                {filteredWarps.map((w) => (
-                  <button
-                    key={w.name}
-                    type="button"
-                    onClick={() => handleTeleportWarp(w)}
-                    className="flex items-center justify-between rounded-xl bg-slate-800/80 hover:bg-sky-500/20 border border-transparent hover:border-sky-500/40 px-2.5 py-1.5 text-left text-xs transition cursor-pointer"
-                  >
-                    <div className="min-w-0">
-                      <div className="font-medium text-slate-100 truncate">{w.name}</div>
-                      <div className="text-[10px] text-slate-400 font-mono truncate">
-                        DIM {w.dim} · {w.x}, {w.y}, {w.z}
-                      </div>
-                    </div>
-                    <span className="text-[10px] px-1.5 py-0.5 rounded bg-sky-500/20 text-sky-300 shrink-0 ml-1">
-                      传送
-                    </span>
-                  </button>
-                ))}
-              </div>
+
+            <button
+              type="button"
+              onClick={() => setShowMachineOverlays(!showMachineOverlays)}
+              className={`w3d-btn h-8 px-2.5 rounded-xl ${
+                showMachineOverlays ? "w3d-btn-primary" : ""
+              }`}
+              title="显示或隐藏机器状态光框"
+            >
+              <mdui-icon name="deployed_code" style={{ fontSize: "17px" }}></mdui-icon>
+              <span className="hidden xl:inline text-xs">机器框</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setFollowPlayerName(null)
+                engineRef.current?.recenterOnWorld()
+              }}
+              className="w3d-btn w3d-btn-tonal h-8 px-2.5 rounded-xl font-medium"
+              title="优先定位至当前维度的常加载基地核心"
+            >
+              <mdui-icon name="my_location" style={{ fontSize: "16px" }}></mdui-icon>
+              <span className="hidden sm:inline">回基地</span>
+            </button>
+
+            {localDemoMode && (
+              <button
+                type="button"
+                disabled={demoLoading}
+                onClick={handleExitDemo}
+                className="w3d-btn w3d-btn-filled h-8 px-3 rounded-xl disabled:opacity-50"
+                title="退出本地示范预览，返回真实服务器世界"
+              >
+                <mdui-icon name="exit_to_app" style={{ fontSize: "16px" }}></mdui-icon>
+                <span>{demoLoading ? "恢复中..." : "退出示范"}</span>
+              </button>
             )}
           </div>
+        </div>
 
-          {/* Players Section */}
-          <div className="p-3 border-b border-slate-800">
-            <div className="text-xs font-semibold uppercase tracking-wider text-slate-400 mb-1.5">
-              在线玩家 ({dimPlayers.length})
-            </div>
-            {dimPlayers.length === 0 ? (
-              <div className="text-[11px] text-slate-500">当前维度无在线玩家</div>
-            ) : (
-              <div className="flex flex-col gap-1.5 max-h-28 overflow-y-auto">
-                {dimPlayers.map((p) => {
-                  const following = followPlayerName === p.name
-                  return (
-                    <div
-                      key={p.name}
-                      className="flex items-center justify-between rounded-xl bg-slate-800/80 px-2.5 py-1.5 text-xs"
-                    >
-                      <button
-                        type="button"
-                        onClick={() => {
-                          engineRef.current?.focusPoint(p.x, p.y + 1, p.z, 10)
-                        }}
-                        className="text-left truncate hover:text-sky-300 transition cursor-pointer"
-                      >
-                        <div className="font-medium text-slate-100">{p.name}</div>
-                        <div className="text-[10px] text-slate-400 font-mono">
-                          {p.x.toFixed(0)}, {p.y.toFixed(0)}, {p.z.toFixed(0)}
-                        </div>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setCameraMode("orbit")
-                          setFollowPlayerName(following ? null : p.name)
-                        }}
-                        className={`px-2 py-0.5 rounded-md text-[11px] cursor-pointer transition ${
-                          following
-                            ? "bg-sky-500 text-slate-950 font-semibold"
-                            : "bg-slate-700 text-slate-200 hover:bg-slate-600"
-                        }`}
-                      >
-                        {following ? "取消" : "跟随"}
-                      </button>
-                    </div>
-                  )
-                })}
-              </div>
-            )}
-          </div>
-
-          {/* Machines Section */}
-          <div className="p-3 flex-1 flex flex-col min-h-0">
-            <div className="flex items-center justify-between mb-2">
-              <span className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-                机器与多方块 ({dimMachines.length})
-              </span>
-              <div className="flex gap-1 text-[11px]">
-                {(["all", "active", "error"] as const).map((f) => (
+        {/* Left Collapsible MD3 Sidebar Drawer: Tabbed Machines / Warps / Players */}
+        {sidebarOpen && (
+          <div className="w3d-surface-high absolute top-16 left-3 bottom-14 w-72 rounded-2xl flex flex-col overflow-hidden z-10">
+            {/* MD3 Segmented Tab Bar */}
+            <div className="p-2.5 pb-2 border-b w3d-divider">
+              <div className="grid grid-cols-3 gap-1 p-1 rounded-xl w3d-subtle">
+                {(
+                  [
+                    ["machines", "机器", allDimMachines.length],
+                    ["warps", "传送点", warps.length],
+                    ["players", "玩家", dimPlayers.length],
+                  ] as [SidebarTab, string, number][]
+                ).map(([tab, label, count]) => (
                   <button
-                    key={f}
+                    key={tab}
                     type="button"
-                    onClick={() => setMachineFilter(f)}
-                    className={`px-1.5 py-0.5 rounded cursor-pointer ${
-                      machineFilter === f
-                        ? "bg-slate-700 text-white"
-                        : "text-slate-400 hover:text-slate-200"
+                    onClick={() => setSidebarTab(tab)}
+                    className={`h-8 rounded-lg text-xs font-medium inline-flex items-center justify-center gap-1 transition cursor-pointer ${
+                      sidebarTab === tab ? "w3d-btn-primary shadow-xs" : "w3d-btn"
                     }`}
                   >
-                    {f === "all" ? "全部" : f === "active" ? "运行" : "故障"}
+                    <span>{label}</span>
+                    <span className="text-[10px] font-mono opacity-75">{count}</span>
                   </button>
                 ))}
               </div>
             </div>
 
-            <div className="flex-1 overflow-y-auto flex flex-col gap-1.5 pr-0.5">
-              {dimMachines.length === 0 ? (
-                <div className="text-xs text-slate-500">暂无匹配机器</div>
-              ) : (
-                dimMachines.map((m) => {
-                  const selected = m.id === selectedMachineId
-                  const dotClass = m.hasError
-                    ? "bg-red-500"
-                    : m.active
-                    ? "bg-emerald-400"
-                    : "bg-amber-400"
-                  return (
-                    <button
-                      key={m.id}
-                      type="button"
-                      onClick={() => {
-                        setSelectedMachineId(m.id)
-                        setFollowPlayerName(null)
-                        engineRef.current?.focusPoint(m.x, m.y, m.z, 11)
-                      }}
-                      className={`text-left rounded-xl px-2.5 py-2 text-xs transition cursor-pointer border ${
-                        selected
-                          ? "bg-sky-500/20 border-sky-400/60"
-                          : "bg-slate-800/75 border-transparent hover:bg-slate-800"
-                      }`}
-                    >
-                      <div className="flex items-center gap-1.5">
-                        <span className={`w-2 h-2 rounded-full shrink-0 ${dotClass}`} />
-                        <span className="font-medium text-slate-100 truncate">{m.name}</span>
-                      </div>
-                      <div className="mt-1 flex items-center justify-between text-[10px] text-slate-400 font-mono">
-                        <span>{m.x}, {m.y}, {m.z}</span>
-                        {m.maxProgress && m.maxProgress > 0 ? (
-                          <span className="text-emerald-300">
-                            {Math.round(((m.progress ?? 0) / m.maxProgress) * 100)}%
-                          </span>
-                        ) : null}
-                      </div>
-                    </button>
-                  )
-                })
-              )}
-            </div>
-          </div>
-        </div>
-      )}
+            {/* Tab 1: Machines */}
+            {sidebarTab === "machines" && (
+              <div className="p-2.5 flex-1 flex flex-col min-h-0 gap-2">
+                <div className="relative flex items-center">
+                  <mdui-icon
+                    name="search"
+                    style={{ fontSize: "16px", position: "absolute", left: "10px", pointerEvents: "none", opacity: 0.6 }}
+                  ></mdui-icon>
+                  <input
+                    type="text"
+                    value={machineQuery}
+                    onChange={(e) => setMachineQuery(e.target.value)}
+                    placeholder="搜索机器名称或坐标..."
+                    className="w3d-input w-full h-8 rounded-xl pl-8 pr-3 text-xs"
+                  />
+                </div>
 
-      {/* Right Machine Live Inspector Drawer */}
-      {selectedMachine && (
-        <div className="absolute top-16 right-3 w-80 max-h-[calc(100%-6rem)] overflow-y-auto rounded-2xl bg-slate-900/88 backdrop-blur-md border border-slate-700/80 p-4 text-slate-100 shadow-2xl z-10">
-          <div className="flex items-start justify-between gap-2">
-            <div>
-              <div className="text-sm font-bold text-white leading-snug">
-                {selectedMachine.name}
-              </div>
-              <div className="text-xs text-slate-400 font-mono mt-0.5">
-                DIM {selectedMachine.dim} · ({selectedMachine.x}, {selectedMachine.y}, {selectedMachine.z})
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={() => setSelectedMachineId(null)}
-              className="text-slate-400 hover:text-white px-1.5 py-0.5 rounded-lg hover:bg-slate-800 cursor-pointer"
-            >
-              ✕
-            </button>
-          </div>
+                <div className="flex items-center justify-between gap-1">
+                  <span className="w3d-muted text-[11px]">
+                    显示 {dimMachines.length} / {allDimMachines.length}
+                  </span>
+                  <div className="flex gap-1 text-[11px]">
+                    {(
+                      [
+                        ["all", "全部"],
+                        ["active", "运行"],
+                        ["error", "故障"],
+                      ] as const
+                    ).map(([f, label]) => (
+                      <button
+                        key={f}
+                        type="button"
+                        onClick={() => setMachineFilter(f)}
+                        className={`px-2 py-0.5 rounded-lg transition cursor-pointer ${
+                          machineFilter === f ? "w3d-btn-primary" : "w3d-btn"
+                        }`}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
 
-          <div className="mt-3 flex flex-wrap gap-1.5 text-xs">
-            <span
-              className={`px-2 py-0.5 rounded-full font-medium ${
-                selectedMachine.hasError
-                  ? "bg-red-500/20 text-red-300 border border-red-500/40"
-                  : selectedMachine.active
-                  ? "bg-emerald-500/20 text-emerald-300 border border-emerald-500/40"
-                  : "bg-amber-500/20 text-amber-300 border border-amber-500/40"
-              }`}
-            >
-              {selectedMachine.hasError ? "异常 / 需维护" : selectedMachine.active ? "运行中" : "待机"}
-            </span>
-            <span className="px-2 py-0.5 rounded-full bg-slate-800 text-slate-300 font-mono">
-              {selectedMachine.kind}
-            </span>
-            {typeof selectedMachine.maintenanceProblems === "number" && selectedMachine.maintenanceProblems > 0 && (
-              <span className="px-2 py-0.5 rounded-full bg-red-500/25 text-red-200">
-                维护故障 ×{selectedMachine.maintenanceProblems}
-              </span>
+                <div className="flex-1 overflow-y-auto flex flex-col gap-1.5 pr-0.5">
+                  {dimMachines.length === 0 ? (
+                    <div className="w3d-muted text-xs text-center py-8">暂无匹配机器</div>
+                  ) : (
+                    dimMachines.map((m) => {
+                      const selected = m.id === selectedMachineId
+                      const dotClass = m.hasError
+                        ? "bg-red-500"
+                        : m.active
+                        ? "bg-emerald-500"
+                        : "bg-amber-500"
+                      return (
+                        <button
+                          key={m.id}
+                          type="button"
+                          onClick={() => {
+                            setSelectedMachineId(m.id)
+                            setFollowPlayerName(null)
+                            engineRef.current?.focusPoint(m.x, m.y, m.z, 11)
+                          }}
+                          className={`text-left rounded-xl px-2.5 py-2 text-xs cursor-pointer ${
+                            selected ? "w3d-item w3d-item-selected" : "w3d-item"
+                          }`}
+                        >
+                          <div className="flex items-center gap-2">
+                            <span className={`w-2 h-2 rounded-full shrink-0 ${dotClass}`} />
+                            <span className="font-medium truncate">{m.name}</span>
+                          </div>
+                          <div className="mt-1 flex items-center justify-between text-[10px] w3d-muted font-mono">
+                            <span>{m.x}, {m.y}, {m.z}</span>
+                            {m.maxProgress && m.maxProgress > 0 ? (
+                              <span className="font-semibold text-emerald-600 dark:text-emerald-400">
+                                {Math.round(((m.progress ?? 0) / m.maxProgress) * 100)}%
+                              </span>
+                            ) : null}
+                          </div>
+                        </button>
+                      )
+                    })
+                  )}
+                </div>
+              </div>
+            )}
+
+            {/* Tab 2: In-Game /warp Points */}
+            {sidebarTab === "warps" && (
+              <div className="p-2.5 flex-1 flex flex-col min-h-0 gap-2">
+                <div className="relative flex items-center">
+                  <mdui-icon
+                    name="search"
+                    style={{ fontSize: "16px", position: "absolute", left: "10px", pointerEvents: "none", opacity: 0.6 }}
+                  ></mdui-icon>
+                  <input
+                    type="text"
+                    value={warpQuery}
+                    onChange={(e) => setWarpQuery(e.target.value)}
+                    placeholder="搜索 /warp 名称或维度..."
+                    className="w3d-input w-full h-8 rounded-xl pl-8 pr-3 text-xs"
+                  />
+                </div>
+
+                <div className="flex-1 overflow-y-auto flex flex-col gap-1.5 pr-0.5">
+                  {filteredWarps.length === 0 ? (
+                    <div className="w3d-muted text-xs text-center py-8">
+                      {warps.length === 0 ? "尚未检测到 ServerUtilities 传送点" : "无匹配传送点"}
+                    </div>
+                  ) : (
+                    filteredWarps.map((w) => (
+                      <button
+                        key={w.name}
+                        type="button"
+                        onClick={() => handleTeleportWarp(w)}
+                        className="w3d-item flex items-center justify-between rounded-xl px-2.5 py-2 text-left text-xs cursor-pointer"
+                      >
+                        <div className="min-w-0">
+                          <div className="font-medium truncate">{w.name}</div>
+                          <div className="text-[10px] w3d-muted font-mono truncate mt-0.5">
+                            DIM {w.dim} · {w.x}, {w.y}, {w.z}
+                          </div>
+                        </div>
+                        <span className="w3d-btn-primary text-[10px] px-2 py-0.5 rounded-full shrink-0 ml-2">
+                          传送
+                        </span>
+                      </button>
+                    ))
+                  )}
+                </div>
+              </div>
+            )}
+
+            {/* Tab 3: Online Players */}
+            {sidebarTab === "players" && (
+              <div className="p-2.5 flex-1 flex flex-col min-h-0">
+                {dimPlayers.length === 0 ? (
+                  <div className="w3d-muted text-xs text-center py-8">当前维度暂无在线玩家</div>
+                ) : (
+                  <div className="flex-1 overflow-y-auto flex flex-col gap-1.5 pr-0.5">
+                    {dimPlayers.map((p) => {
+                      const following = followPlayerName === p.name
+                      return (
+                        <div
+                          key={p.name}
+                          className="w3d-item flex items-center justify-between rounded-xl px-2.5 py-2 text-xs"
+                        >
+                          <button
+                            type="button"
+                            onClick={() => {
+                              engineRef.current?.focusPoint(p.x, p.y + 1, p.z, 10)
+                            }}
+                            className="text-left truncate cursor-pointer flex-1 min-w-0"
+                          >
+                            <div className="font-medium truncate">{p.name}</div>
+                            <div className="text-[10px] w3d-muted font-mono mt-0.5">
+                              {p.x.toFixed(0)}, {p.y.toFixed(0)}, {p.z.toFixed(0)}
+                            </div>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setCameraMode("orbit")
+                              setFollowPlayerName(following ? null : p.name)
+                            }}
+                            className={`px-2.5 py-1 rounded-lg text-[11px] font-medium cursor-pointer transition shrink-0 ml-2 ${
+                              following ? "w3d-btn-filled" : "w3d-btn-tonal"
+                            }`}
+                          >
+                            {following ? "取消跟随" : "跟随"}
+                          </button>
+                        </div>
+                      )
+                    })}
+                  </div>
+                )}
+              </div>
             )}
           </div>
-
-          {selectedMachine.maxProgress !== undefined && selectedMachine.maxProgress > 0 && (
-            <div className="mt-4">
-              <div className="flex justify-between text-xs text-slate-300 mb-1">
-                <span>加工进度</span>
-                <span className="font-mono">
-                  {selectedMachine.progress ?? 0} / {selectedMachine.maxProgress} ticks (
-                  {Math.round(((selectedMachine.progress ?? 0) / selectedMachine.maxProgress) * 100)}%)
-                </span>
-              </div>
-              <div className="w-full h-2 rounded-full bg-slate-800 overflow-hidden">
-                <div
-                  className="h-full bg-emerald-400 transition-all duration-300"
-                  style={{
-                    width: `${Math.min(100, Math.round(((selectedMachine.progress ?? 0) / selectedMachine.maxProgress) * 100))}%`,
-                  }}
-                />
-              </div>
-            </div>
-          )}
-
-          {selectedMachine.storedEU && selectedMachine.maxEU && (
-            <div className="mt-4">
-              <div className="flex justify-between text-xs text-slate-300 mb-1">
-                <span>能量存储</span>
-                <span className="font-mono text-sky-300">
-                  {formatBigEu(selectedMachine.storedEU)} / {formatBigEu(selectedMachine.maxEU)} EU
-                </span>
-              </div>
-              <div className="w-full h-2 rounded-full bg-slate-800 overflow-hidden">
-                <div
-                  className="h-full bg-sky-400 transition-all duration-300"
-                  style={{
-                    width: `${Math.min(
-                      100,
-                      Math.round((Number(selectedMachine.storedEU) / Math.max(1, Number(selectedMachine.maxEU))) * 100)
-                    )}%`,
-                  }}
-                />
-              </div>
-            </div>
-          )}
-
-          {selectedMachine.info && selectedMachine.info.length > 0 && (
-            <div className="mt-4">
-              <div className="text-xs font-semibold text-slate-400 mb-1.5">实时诊断信息</div>
-              <div className="rounded-xl bg-slate-950/90 border border-slate-800 p-2.5 text-xs font-mono text-slate-200 flex flex-col gap-1 leading-relaxed">
-                {selectedMachine.info.map((line, i) => (
-                  <div key={i} className="break-words">{line}</div>
-                ))}
-              </div>
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* Empty State Helper Overlay */}
-      {isEmpty && (
-        <div className="pointer-events-none absolute inset-0 flex items-center justify-center z-10">
-          <div className="pointer-events-auto max-w-md mx-4 rounded-3xl bg-slate-900/90 backdrop-blur-md border border-slate-700/80 p-6 text-center text-slate-100 shadow-2xl">
-            <div className="text-lg font-bold mb-2">等待 GTNH 2.9.3 服务端同步 3D 世界</div>
-            <p className="text-xs text-slate-300 leading-relaxed mb-4">
-              将纯服务端模组 <code className="px-1.5 py-0.5 rounded bg-slate-800 text-sky-300">oni-world-sync</code> 放入 GTNH 面板服 <code className="px-1.5 py-0.5 rounded bg-slate-800">mods/</code> 并配置好本服务器地址，即可定时同步方块、GT 机器状态、传送点与在线玩家。
-            </p>
-            <button
-              type="button"
-              disabled={demoLoading}
-              onClick={handleLoadDemo}
-              className="px-4 py-2 rounded-xl bg-indigo-500 hover:bg-indigo-400 text-white text-sm font-medium transition cursor-pointer disabled:opacity-50"
-            >
-              {demoLoading ? "正在生成示范基地..." : "加载 GTNH 示范工厂预览 3D 效果"}
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* Bottom Minecraft-style Telemetry & Controls Bar */}
-      <div className="pointer-events-none absolute bottom-3 left-1/2 -translate-x-1/2 flex items-center gap-3 rounded-full bg-slate-900/80 backdrop-blur-md border border-slate-700/60 px-4 py-1 text-[11px] text-slate-200 z-10 shadow-lg">
-        <span className="font-mono text-sky-300">
-          XYZ: {camCoords[0]}, {camCoords[1]}, {camCoords[2]}
-        </span>
-        {cameraMode === "fly" && (
-          <span className="font-mono text-amber-300">速度: {flySpeed.toFixed(0)} 格/s</span>
         )}
-        <span className="text-slate-300">
-          {cameraMode === "orbit"
-            ? "左键旋转 · 右键平移 · 滚轮缩放 · 点击机器查看状态"
-            : pointerLocked
-            ? "MC锁定中 · WASD 水平移动 · Space/Shift 升降 · Ctrl 疾跑 · 滚轮调速 · ESC 解锁鼠标"
-            : "点击画面锁定鼠标 (MC模式) · WASD 移动 · Space/Shift 升降 · Ctrl 疾跑 · 滚轮调速"}
-        </span>
+
+        {/* Right Machine Live Inspector MD3 Card */}
+        {selectedMachine && (
+          <div className="w3d-surface-high absolute top-16 right-3 w-80 max-h-[calc(100%-7.5rem)] overflow-y-auto rounded-2xl p-4 z-10">
+            <div className="flex items-start justify-between gap-2">
+              <div className="min-w-0">
+                <div className="text-sm font-bold leading-snug break-words">
+                  {selectedMachine.name}
+                </div>
+                <div className="text-[11px] w3d-muted font-mono mt-0.5">
+                  DIM {selectedMachine.dim} · ({selectedMachine.x}, {selectedMachine.y}, {selectedMachine.z})
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSelectedMachineId(null)}
+                className="w3d-btn w-7 h-7 rounded-full shrink-0"
+                title="关闭详情"
+              >
+                <mdui-icon name="close" style={{ fontSize: "18px" }}></mdui-icon>
+              </button>
+            </div>
+
+            <div className="mt-3 flex flex-wrap gap-1.5 text-[11px]">
+              <span
+                className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full font-medium"
+                style={
+                  selectedMachine.hasError
+                    ? {
+                        backgroundColor: "rgb(var(--mdui-color-error-container))",
+                        color: "rgb(var(--mdui-color-on-error-container))",
+                      }
+                    : selectedMachine.active
+                    ? {
+                        backgroundColor: "rgb(var(--mdui-color-primary-container))",
+                        color: "rgb(var(--mdui-color-on-primary-container))",
+                      }
+                    : {
+                        backgroundColor: "rgb(var(--mdui-color-secondary-container))",
+                        color: "rgb(var(--mdui-color-on-secondary-container))",
+                      }
+                }
+              >
+                <span
+                  className={`w-1.5 h-1.5 rounded-full ${
+                    selectedMachine.hasError
+                      ? "bg-red-500"
+                      : selectedMachine.active
+                      ? "bg-emerald-500"
+                      : "bg-amber-500"
+                  }`}
+                />
+                {selectedMachine.hasError ? "异常 / 需维护" : selectedMachine.active ? "运行中" : "待机"}
+              </span>
+              <span className="px-2.5 py-0.5 rounded-full w3d-subtle font-mono">
+                {selectedMachine.kind}
+              </span>
+              {typeof selectedMachine.maintenanceProblems === "number" && selectedMachine.maintenanceProblems > 0 && (
+                <span
+                  className="px-2.5 py-0.5 rounded-full font-medium"
+                  style={{
+                    backgroundColor: "rgb(var(--mdui-color-error-container))",
+                    color: "rgb(var(--mdui-color-on-error-container))",
+                  }}
+                >
+                  维护故障 ×{selectedMachine.maintenanceProblems}
+                </span>
+              )}
+            </div>
+
+            {selectedMachine.maxProgress !== undefined && selectedMachine.maxProgress > 0 && (
+              <div className="mt-4">
+                <div className="flex justify-between text-xs mb-1.5">
+                  <span className="w3d-muted">加工进度</span>
+                  <span className="font-mono font-medium">
+                    {selectedMachine.progress ?? 0} / {selectedMachine.maxProgress} ticks (
+                    {Math.round(((selectedMachine.progress ?? 0) / selectedMachine.maxProgress) * 100)}%)
+                  </span>
+                </div>
+                <div className="w-full h-2 rounded-full w3d-progress-track overflow-hidden">
+                  <div
+                    className="h-full w3d-progress-fill rounded-full transition-all duration-300"
+                    style={{
+                      width: `${Math.min(100, Math.round(((selectedMachine.progress ?? 0) / selectedMachine.maxProgress) * 100))}%`,
+                    }}
+                  />
+                </div>
+              </div>
+            )}
+
+            {selectedMachine.storedEU && selectedMachine.maxEU && (
+              <div className="mt-4">
+                <div className="flex justify-between text-xs mb-1.5">
+                  <span className="w3d-muted">能量存储</span>
+                  <span className="font-mono font-medium">
+                    {formatBigEu(selectedMachine.storedEU)} / {formatBigEu(selectedMachine.maxEU)} EU
+                  </span>
+                </div>
+                <div className="w-full h-2 rounded-full w3d-progress-track overflow-hidden">
+                  <div
+                    className="h-full w3d-progress-fill rounded-full transition-all duration-300"
+                    style={{
+                      width: `${Math.min(
+                        100,
+                        Math.round((Number(selectedMachine.storedEU) / Math.max(1, Number(selectedMachine.maxEU))) * 100)
+                      )}%`,
+                    }}
+                  />
+                </div>
+              </div>
+            )}
+
+            {selectedMachine.info && selectedMachine.info.length > 0 && (
+              <div className="mt-4">
+                <div className="text-xs font-semibold w3d-muted mb-1.5">实时诊断信息</div>
+                <div className="w3d-diag rounded-xl p-2.5 text-xs font-mono flex flex-col gap-1 leading-relaxed">
+                  {selectedMachine.info.map((line, i) => (
+                    <div key={i} className="break-words">{line}</div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Empty State Onboarding MD3 Card */}
+        {isEmpty && (
+          <div className="pointer-events-none absolute inset-0 flex items-center justify-center z-10">
+            <div className="w3d-surface-high pointer-events-auto max-w-md mx-4 rounded-3xl p-6 text-center">
+              <div className="inline-flex items-center justify-center w-12 h-12 rounded-2xl w3d-btn-primary mb-3">
+                <mdui-icon name="view_in_ar" style={{ fontSize: "26px" }}></mdui-icon>
+              </div>
+              <div className="text-base font-bold mb-2">等待 GTNH 2.9.3 服务端同步 3D 世界</div>
+              <p className="text-xs w3d-muted leading-relaxed mb-4">
+                将纯服务端模组 <code className="px-1.5 py-0.5 rounded w3d-subtle font-mono">oni-world-sync</code> 放入 GTNH 面板服 <code className="px-1.5 py-0.5 rounded w3d-subtle font-mono">mods/</code> 并配置好本服务器地址，即可定时同步方块、GT 机器状态、传送点与在线玩家。
+              </p>
+              <mdui-button
+                variant="filled"
+                disabled={demoLoading}
+                onClick={handleLoadDemo}
+              >
+                {demoLoading ? "正在生成示范基地..." : "加载本地示范工厂预览"}
+              </mdui-button>
+            </div>
+          </div>
+        )}
+
+        {/* Bottom MD3 Floating Telemetry & Controls Capsule */}
+        <div className="w3d-surface pointer-events-none absolute bottom-3 left-1/2 -translate-x-1/2 flex items-center gap-3 rounded-full px-4 py-1.5 text-[11px] z-10 max-w-[94%]">
+          <span className="font-mono font-semibold shrink-0" style={{ color: "rgb(var(--mdui-color-primary))" }}>
+            XYZ {camCoords[0]}, {camCoords[1]}, {camCoords[2]}
+          </span>
+          {cameraMode === "fly" && (
+            <span className="font-mono w3d-muted shrink-0">{flySpeed.toFixed(0)} 格/s</span>
+          )}
+          <span className="w3d-muted truncate">
+            {cameraMode === "orbit"
+              ? "左键旋转 · 右键平移 · 滚轮缩放 · 点击机器查看详情"
+              : pointerLocked
+              ? "已锁定鼠标 · WASD 移动 · Space/Shift 升降 · Ctrl 疾跑 · 滚轮调速 · ESC 解锁"
+              : "点击画面锁定鼠标 · WASD 移动 · Space/Shift 升降 · Ctrl 疾跑 · 滚轮调速"}
+          </span>
+        </div>
       </div>
     </div>
   )
