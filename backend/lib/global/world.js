@@ -357,14 +357,8 @@ let world = {
     pingViewer(viewerId) {
         const now = Date.now();
         this.pruneViewers(now);
-        if (viewerId) {
-            if (!this.activeViewers.has(viewerId) && this.activeViewers.size >= 256) {
-                const oldestKey = this.activeViewers.keys().next().value;
-                if (oldestKey !== undefined)
-                    this.activeViewers.delete(oldestKey);
-            }
+        if (viewerId)
             this.activeViewers.set(viewerId, now);
-        }
         return this.activeViewers.size;
     },
     removeViewer(viewerId) {

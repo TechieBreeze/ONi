@@ -1,10 +1,8 @@
 import { useEffect, useRef } from "react"
-import { useNavigate } from "react-router-dom"
 import type { Dialog, TextField } from "mdui"
 import { useAuthStore } from "../../stores/useAuthStore"
 
 export default function LoginDialog() {
-  const navigate = useNavigate()
   const endpoint = useAuthStore((s) => s.endpoint)
   const setEndpoint = useAuthStore((s) => s.setEndpoint)
   const setToken = useAuthStore((s) => s.setToken)
@@ -32,13 +30,6 @@ export default function LoginDialog() {
     }
   }
 
-  const handleGuestWorld3d = () => {
-    if (dialogRef.current) {
-      dialogRef.current.open = false
-    }
-    navigate("/world3d")
-  }
-
   useEffect(() => {
     // Open dialog on mount
     if (dialogRef.current) {
@@ -57,7 +48,7 @@ export default function LoginDialog() {
         id="dialog-login-text"
         className="opacity-80 mb-4"
       >
-        欢迎来到 ONi！请输入后端地址和令牌来登录，或直接免登录进入 3D 视界。
+        欢迎来到 ONi！请输入后端地址和令牌来登录。
       </div>
       <mdui-text-field
         ref={endpointRef}
@@ -78,9 +69,6 @@ export default function LoginDialog() {
         id="dialog-login-input-token"
         label="令牌"
       ></mdui-text-field>
-      <mdui-button variant="text" slot="action" onClick={handleGuestWorld3d}>
-        免登录看 3D 视界
-      </mdui-button>
       <mdui-button id="dialog-login-button" slot="action" onClick={handleLogin}>
         登录
       </mdui-button>

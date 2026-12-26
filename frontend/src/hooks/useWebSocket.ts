@@ -23,7 +23,8 @@ export function useWebSocket() {
   const connect = useCallback(() => {
     const { endpoint, token } = useAuthStore.getState()
 
-    if (!endpoint || !token) {
+    if (!endpoint && !token) {
+      
       return
     }
 
