@@ -590,7 +590,7 @@ public class TileVisualInspector {
         if (s.contains("forming press") || (s.contains("press") && !s.contains("pressure") && !s.contains("compressor"))) return "press";
         if (s.contains("pump")) return "pump";
         if (s.contains("recycler")) return "recycler";
-        if (s.contains("sifter")) return "sifter";
+        if (s.contains("sift")) return "sifter";
         if (s.contains("wiremill")) return "wiremill";
         if (s.contains("miner")) return "miner";
         if (s.contains("dehydrator")) return "dehydrator";
@@ -924,6 +924,18 @@ public class TileVisualInspector {
                                 layerArr.add(new JsonPrimitive("i:gregtech:iconsets/overlay_front_large_boiler" + suffix + glowMark));
                             } else if (folder != null) {
                                 layerArr.add(new JsonPrimitive("i:gregtech:basicmachines/" + folder + "/overlay_front" + suffix + glowMark));
+                            } else if (lowerBoth.contains("crop breeder")) {
+                                layerArr.add(new JsonPrimitive("i:cropsnh:tileentities/machines/crop_breeder/overlay_crop_breeder_front" + suffix + glowMark));
+                            } else if (lowerBoth.contains("crop synthesizer")) {
+                                layerArr.add(new JsonPrimitive("i:cropsnh:tileentities/machines/crop_synthesizer/overlay_crop_synthesizer_front" + suffix + glowMark));
+                            } else if (lowerBoth.contains("gene extractor")) {
+                                layerArr.add(new JsonPrimitive("i:cropsnh:tileentities/machines/gene_extractor/overlay_gene_extractor_front" + suffix + glowMark));
+                            } else if (lowerBoth.contains("seed generator")) {
+                                layerArr.add(new JsonPrimitive("i:cropsnh:tileentities/machines/seed_generator/overlay_seed_generator_front" + suffix + glowMark));
+                            } else if (lowerBoth.contains("crop manager")) {
+                                layerArr.add(new JsonPrimitive("i:cropsnh:tileentities/gt4/overlay_crop"));
+                            } else if (lowerBoth.contains("industrial apiary")) {
+                                layerArr.add(new JsonPrimitive("i:gregtech:iconsets/overlay_front_industrial_apiary" + suffix + glowMark));
                             } else if (lowerBoth.contains("locker")) {
                                 layerArr.add(new JsonPrimitive("i:gregtech:iconsets/overlay_locker"));
                             } else if (lowerBoth.contains("battery") || lowerBoth.contains("charger") || lowerBoth.contains("transformer") || lowerBoth.contains("diode")) {
@@ -931,6 +943,14 @@ public class TileVisualInspector {
                             } else {
                                 layerArr.add(new JsonPrimitive("i:gregtech:iconsets/overlay_screen" + glowMark));
                             }
+                        } else if (lowerBoth.contains("industrial apiary")) {
+                            layerArr.add(new JsonPrimitive(s == 1
+                                ? "i:gregtech:iconsets/overlay_top_industrial_apiary" + suffix
+                                : "i:gregtech:iconsets/overlay_side_industrial_apiary" + suffix));
+                        } else if (lowerBoth.contains("crop manager")) {
+                            layerArr.add(new JsonPrimitive(s == 1
+                                ? "i:cropsnh:tileentities/gt4/overlay_crop"
+                                : "i:cropsnh:tileentities/gt4/overlay_boxes"));
                         } else if (s == outputFacing && gtBasicMachineClass != null && gtBasicMachineClass.isInstance(mte)) {
                             layerArr.add(new JsonPrimitive("i:gregtech:iconsets/overlay_pipe_out"));
                         } else if (s == 1 && folder != null) {

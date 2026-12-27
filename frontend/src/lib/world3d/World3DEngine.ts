@@ -6,6 +6,7 @@ import type { CameraMode, ShaderMode } from "../../stores/useWorldStore"
 import {
   buildSubChunkGeometry,
   decodeSubChunk,
+  type AuraNodeInstance,
   type CustomModelInstance,
   type DecodedSubChunk,
   type DrawerDisplayInstance,
@@ -199,6 +200,7 @@ export class World3DEngine {
   private customModelGroup = new THREE.Group()
   private signTextGroup = new THREE.Group()
   private drawerDisplayGroup = new THREE.Group()
+  private auraNodeGroup = new THREE.Group()
   private playerGroup = new THREE.Group()
   private entityGroup = new THREE.Group()
   private skyDome: ReturnType<typeof createSkyDome>
@@ -213,6 +215,8 @@ export class World3DEngine {
   private customModelEntries = new Map<string, ForestryRenderEntry>()
   private signTextEntries = new Map<string, { group: THREE.Group; texture: THREE.CanvasTexture; digest: string }>()
   private drawerDisplayEntries = new Map<string, { group: THREE.Group; texture: THREE.CanvasTexture; digest: string }>()
+  private auraNodeEntries = new Map<string, { group: THREE.Group; kind: AuraNodeInstance["kind"]; baseScale: number }>()
+  private spriteTexCache = new Map<string, THREE.Texture>()
   private itemAtlasImg: HTMLImageElement | null = null
   private itemAtlasTiles: Record<string, [number, number]> = {}
   private itemAtlasTileSize = 16
@@ -349,6 +353,7 @@ export class World3DEngine {
     this.scene.add(this.customModelGroup)
     this.scene.add(this.signTextGroup)
     this.scene.add(this.drawerDisplayGroup)
+    this.scene.add(this.auraNodeGroup)
     this.scene.add(this.playerGroup)
     this.scene.add(this.entityGroup)
 
@@ -394,6 +399,7 @@ export class World3DEngine {
       this.syncTrophies()
       this.syncCustomModels()
       this.syncDrawerDisplays()
+      this.syncAuraNodes()
       for (const entry of this.entityEntries.values()) {
         this.attachRealEntityModel(entry)
       }
@@ -1074,6 +1080,143 @@ export class World3DEngine {
       group.add(mesh)
       this.drawerDisplayGroup.add(group)
       this.drawerDisplayEntries.set(k, { group, texture, digest })
+    }
+  }
+
+  private getSpriteTexture(pngFile: string): THREE.Texture {
+    let tex = this.spriteTexCache.get(pngFile)
+    if (tex) return tex
+    tex = this.texLoader.load(`${this.httpBase}/api/world/models/${encodeURIComponent(pngFile)}`)
+    tex.magFilter = THREE.LinearFilter
+    tex.minFilter = THREE.LinearFilter
+    tex.colorSpace = THREE.SRGBColorSpace
+    this.spriteTexCache.set(pngFile, tex)
+    return tex
+  }
+
+  private syncAuraNodes() {
+    const active = new Map<string, AuraNodeInstance>()
+    for (const dec of this.decodedChunks.values()) {
+      for (const inst of dec.auraNodes) {
+        active.set(`${inst.x}:${inst.y}:${inst.z}:${inst.kind}`, inst)
+      }
+    }
+    for (const [k, entry] of this.auraNodeEntries.entries()) {
+      if (!active.has(k)) {
+        this.disposeGroup(entry.group)
+        this.auraNodeGroup.remove(entry.group)
+        this.auraNodeEntries.delete(k)
+      }
+    }
+    if (!this.httpBase) return
+
+    const nodeTex = this.getSpriteTexture("tc_node.png")
+    const energizedTex = this.getSpriteTexture("tc_node_energized.png")
+    const bubbleTex = this.getSpriteTexture("tc_node_bubble.png")
+
+    for (const [k, inst] of active.entries()) {
+      if (this.auraNodeEntries.has(k)) continue
+      const group = new THREE.Group()
+      const cy = inst.kind === "jar" ? inst.y + 0.36 : inst.y + 0.5
+      group.position.set(inst.x + 0.5, cy, inst.z + 0.5)
+
+      let baseScale = 1.05
+      if (inst.kind === "nitor") {
+        baseScale = 0.72
+        const core = new THREE.Sprite(
+          new THREE.SpriteMaterial({
+            map: nodeTex,
+            color: 0xffd166,
+            transparent: true,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false,
+          })
+        )
+        core.scale.setScalar(baseScale)
+        group.add(core)
+      } else if (inst.kind === "energized") {
+        baseScale = 1.25
+        const outer = new THREE.Sprite(
+          new THREE.SpriteMaterial({
+            map: bubbleTex,
+            color: 0xc084fc,
+            transparent: true,
+            opacity: 0.9,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false,
+          })
+        )
+        outer.scale.setScalar(baseScale)
+        group.add(outer)
+
+        const core = new THREE.Sprite(
+          new THREE.SpriteMaterial({
+            map: energizedTex,
+            color: 0xe0f2fe,
+            transparent: true,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false,
+          })
+        )
+        core.scale.setScalar(baseScale * 0.85)
+        group.add(core)
+      } else if (inst.kind === "jar") {
+        baseScale = 0.48
+        const halo = new THREE.Sprite(
+          new THREE.SpriteMaterial({
+            map: bubbleTex,
+            color: 0x7dd3fc,
+            transparent: true,
+            opacity: 0.72,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false,
+          })
+        )
+        halo.scale.setScalar(baseScale * 1.05)
+        group.add(halo)
+
+        const core = new THREE.Sprite(
+          new THREE.SpriteMaterial({
+            map: nodeTex,
+            color: 0xffffff,
+            transparent: true,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false,
+          })
+        )
+        core.scale.setScalar(baseScale)
+        group.add(core)
+      } else {
+        // Normal Thaumcraft Aura Node
+        baseScale = 1.1
+        const halo = new THREE.Sprite(
+          new THREE.SpriteMaterial({
+            map: bubbleTex,
+            color: 0x93c5fd,
+            transparent: true,
+            opacity: 0.65,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false,
+          })
+        )
+        halo.scale.setScalar(baseScale * 1.12)
+        group.add(halo)
+
+        const core = new THREE.Sprite(
+          new THREE.SpriteMaterial({
+            map: nodeTex,
+            color: 0xf8fafc,
+            transparent: true,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false,
+          })
+        )
+        core.scale.setScalar(baseScale)
+        group.add(core)
+      }
+
+      this.auraNodeGroup.add(group)
+      this.auraNodeEntries.set(k, { group, kind: inst.kind, baseScale })
     }
   }
 
@@ -1999,6 +2142,7 @@ export class World3DEngine {
     this.syncSigns()
     this.syncCustomModels()
     this.syncDrawerDisplays()
+    this.syncAuraNodes()
 
     // 3. Sync Online Players
     const activePlayers = new Set<string>()
@@ -2362,7 +2506,10 @@ export class World3DEngine {
           }
         }
       } else if (obj instanceof THREE.Sprite) {
-        obj.material.map?.dispose()
+        if (obj.material.map && !this.spriteTexCache.has(obj.material.map.name)) {
+          const isShared = Array.from(this.spriteTexCache.values()).includes(obj.material.map)
+          if (!isShared) obj.material.map.dispose()
+        }
         obj.material.dispose()
       }
     })
@@ -2471,6 +2618,18 @@ export class World3DEngine {
       }
     }
 
+    // 2c. Gentle luminous pulse for Thaumcraft Aura Nodes / Energized Nodes / Node-in-a-Jar
+    if (this.auraNodeEntries.size > 0) {
+      let idx = 0
+      for (const entry of this.auraNodeEntries.values()) {
+        const speed = entry.kind === "energized" ? 4.2 : 2.2
+        const amp = entry.kind === "energized" ? 0.12 : 0.08
+        const s = 1 + Math.sin(t * speed + idx * 1.37) * amp
+        entry.group.scale.setScalar(s)
+        idx++
+      }
+    }
+
     // 3. Animate machine status beacons & highlight selected machine
     if (this.machineGroup.visible) {
       for (const [id, entry] of this.machineEntries.entries()) {
@@ -2535,6 +2694,13 @@ export class World3DEngine {
       entry.texture.dispose()
       this.disposeGroup(entry.group)
     }
+    for (const entry of this.auraNodeEntries.values()) {
+      this.disposeGroup(entry.group)
+    }
+    for (const tex of this.spriteTexCache.values()) {
+      tex.dispose()
+    }
+    this.spriteTexCache.clear()
     for (const entry of this.playerEntries.values()) this.disposeGroup(entry.group)
     for (const entry of this.entityEntries.values()) this.disposeGroup(entry.group)
     for (const mat of this.modelMaterialCache.values()) {

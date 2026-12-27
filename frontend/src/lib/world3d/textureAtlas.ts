@@ -93,6 +93,7 @@ export type BlockShape =
   | "bed"
   | "drying_rack"
   | "pattern_chest"
+  | "cactus"
   | "low_block"
   | "forestry_machine"
   | "launch_pad"
@@ -176,12 +177,12 @@ export function classifyBlockShape(blockId: string): { shape: BlockShape; meta: 
   const lower = base.toLowerCase()
 
   // 1. Invisible air / aura / gas / heat / multiblock dummy blocks (never render!)
-  // NOTE: Thaumcraft:blockAiry:0 is an Aura Node & :1 is Nitor (visible glowing magic orbs!),
-  // while metas 2..15 (e.g. :3, :5) are invisible technical air blocks!
+  // NOTE: Thaumcraft:blockAiry:0 is Aura Node, :1 is Nitor, :5 is Energized Aura Node (all visible luminous orbs!),
+  // while other metas (e.g. :3 arcane lamp invisible light) are invisible technical air blocks!
   if (
     lower === "minecraft:air" ||
     lower === "minecraft:barrier" ||
-    (lower === "thaumcraft:blockairy" && meta !== 0 && meta !== 1) ||
+    (lower === "thaumcraft:blockairy" && meta !== 0 && meta !== 1 && meta !== 5) ||
     lower === "galacticraftcore:tile.dummyblock" ||
     lower === "galacticraftmars:tile.cryodummy" ||
     lower === "minecraft:tripwire" ||
@@ -197,9 +198,12 @@ export function classifyBlockShape(blockId: string): { shape: BlockShape; meta: 
     return { shape: "invisible", meta }
   }
 
-  // 1a. Thaumcraft Aura Node (:0) & Nitor (:1) luminous magic orbs
-  if (lower === "thaumcraft:blockairy" && (meta === 0 || meta === 1)) {
+  // 1a. Thaumcraft Aura Node (:0), Nitor (:1), and Energized Aura Node (:5) luminous magic orbs
+  if (lower === "thaumcraft:blockairy" && (meta === 0 || meta === 1 || meta === 5)) {
     return { shape: "aura_node", meta }
+  }
+  if (lower === "minecraft:cactus") {
+    return { shape: "cactus", meta }
   }
 
   // 1b. Non-full specialized 3D models (Forestry TESR, Launch Pad, NASA Workbench, Trash Can, Trophies, Skulls, Faucet, Jars, Pedestals, BiblioCraft, Thaumcraft, ThaumicTinkerer, Botania)

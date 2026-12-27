@@ -698,8 +698,72 @@ function main() {
       ["assets/thaumcraft/textures/models/table.png", "tc_table.png"],
       ["assets/thaumcraft/textures/models/worktable.png", "tc_worktable.png"],
       ["assets/thaumcraft/textures/models/restable.png", "tc_restable.png"],
+      ["assets/thaumcraft/textures/misc/node_bubble.png", "tc_node_bubble.png"],
     ]
     for (const [src, dst] of tcTexs) extractEntry(tcEntries, src, dst)
+
+    // Crop crisp 64x64 real Aura Node sprite frames from Thaumcraft's 2048x2048 nodes.png (32x32 grid of 64x64)
+    const rawNodesPng = tcEntries.get("assets/thaumcraft/textures/misc/nodes.png")?.()
+    if (rawNodesPng) {
+      try {
+        const dec = (() => {
+          const w = rawNodesPng.readUInt32BE(16), h = rawNodesPng.readUInt32BE(20), ct = rawNodesPng[25]
+          const idats = []
+          let p = 8
+          while (p + 8 <= rawNodesPng.length) {
+            const len = rawNodesPng.readUInt32BE(p), tp = rawNodesPng.toString("ascii", p + 4, p + 8)
+            if (tp === "IDAT") idats.push(rawNodesPng.subarray(p + 8, p + 8 + len))
+            p += 12 + len
+          }
+          const raw = zlib.inflateSync(Buffer.concat(idats))
+          const ch = ct === 6 ? 4 : ct === 2 ? 3 : 4
+          const stride = w * ch
+          const out = new Uint8Array(w * h * ch)
+          for (let y = 0; y < h; y++) {
+            const f = raw[y * (stride + 1)]
+            const ro = y * stride, rro = y * (stride + 1) + 1
+            for (let x = 0; x < stride; x++) {
+              let v = raw[rro + x]
+              const a = x >= ch ? out[ro + x - ch] : 0
+              const b = y > 0 ? out[ro - stride + x] : 0
+              const c = x >= ch && y > 0 ? out[ro - stride + x - ch] : 0
+              if (f === 1) v = (v + a) & 255
+              else if (f === 2) v = (v + b) & 255
+              else if (f === 3) v = (v + ((a + b) >> 1)) & 255
+              else if (f === 4) { const pa = Math.abs(b - c), pb = Math.abs(a - c), pc = Math.abs(a + b - 2 * c); v = (v + (pa <= pb && pa <= pc ? a : pb <= pc ? b : c)) & 255 }
+              out[ro + x] = v
+            }
+          }
+          return { w, h, ch, out }
+        })()
+        const crcTbl = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = (c & 1) ? 0xedb88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0 } return t })()
+        const crc32 = (b) => { let c = 0xffffffff; for (let i = 0; i < b.length; i++) c = crcTbl[(c ^ b[i]) & 0xff] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0 }
+        const mkChunk = (tp, d) => { const b = Buffer.alloc(12 + d.length); b.writeUInt32BE(d.length, 0); b.write(tp, 4, 4, "ascii"); d.copy(b, 8); b.writeUInt32BE(crc32(b.subarray(4, 8 + d.length)), 8 + d.length); return b }
+        const saveCrop = (col, row, dstName) => {
+          const fw = Math.floor(dec.w / 32), fh = Math.floor(dec.h / 32)
+          const ox = col * fw, oy = row * fh
+          const raw = Buffer.alloc(fh * (1 + fw * 4))
+          for (let y = 0; y < fh; y++) {
+            raw[y * (1 + fw * 4)] = 0
+            for (let x = 0; x < fw; x++) {
+              const s = ((oy + y) * dec.w + (ox + x)) * dec.ch
+              const d = y * (1 + fw * 4) + 1 + x * 4
+              raw[d] = dec.out[s]; raw[d + 1] = dec.out[s + 1]; raw[d + 2] = dec.out[s + 2]
+              raw[d + 3] = dec.ch === 4 ? dec.out[s + 3] : 255
+            }
+          }
+          const ihdr = Buffer.alloc(13)
+          ihdr.writeUInt32BE(fw, 0); ihdr.writeUInt32BE(fh, 4); ihdr[8] = 8; ihdr[9] = 6
+          const png = Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), mkChunk("IHDR", ihdr), mkChunk("IDAT", zlib.deflateSync(raw, { level: 6 })), mkChunk("IEND", Buffer.alloc(0))])
+          fs.writeFileSync(path.join(args.out, dstName), png)
+          count++
+        }
+        saveCrop(0, 0, "tc_node.png")
+        saveCrop(0, 4, "tc_node_energized.png")
+      } catch (e) {
+        console.warn(`  ! Failed cropping nodes.png: ${e.message}`)
+      }
+    }
 
     const tcModelSpecs = [
       { cls: "thaumcraft.client.renderers.models.ModelTable", out: "tc_table.obj", center: true },

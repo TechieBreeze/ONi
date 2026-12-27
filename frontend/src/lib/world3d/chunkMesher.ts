@@ -137,6 +137,13 @@ export interface DrawerDisplayInstance {
   slots: worldModel.WorldDrawerSlot[]
 }
 
+export interface AuraNodeInstance {
+  x: number
+  y: number
+  z: number
+  kind: "normal" | "nitor" | "energized" | "jar"
+}
+
 export interface DecodedSubChunk {
   subChunk: worldModel.WorldSubChunk
   voxels: Uint16Array
@@ -147,6 +154,7 @@ export interface DecodedSubChunk {
   signs: SignTextInstance[]
   customModels: CustomModelInstance[]
   drawerDisplays: DrawerDisplayInstance[]
+  auraNodes: AuraNodeInstance[]
   atlas: TextureAtlasManager
   highestNonAirY: number
 }
@@ -180,6 +188,7 @@ export function decodeSubChunk(
   const signs: SignTextInstance[] = []
   const customModels: CustomModelInstance[] = []
   const drawerDisplays: DrawerDisplayInstance[] = []
+  const auraNodes: AuraNodeInstance[] = []
   const baseX = subChunk.cx * 16
   const baseY = subChunk.cy * 16
   const baseZ = subChunk.cz * 16
@@ -287,6 +296,13 @@ export function decodeSubChunk(
         slots: tv?.drawerSlots || [],
       })
     }
+    if (app?.shape === "aura_node") {
+      const kind = app.meta === 5 ? "energized" : app.meta === 1 ? "nitor" : "normal"
+      auraNodes.push({ x: baseX + lx, y: baseY + ly, z: baseZ + lz, kind })
+    } else if (lowRaw.startsWith("thaumcraft:blockjar:") && (app?.meta ?? 0) === 2) {
+      // Thaumcraft Node in a Jar (blockJar:2): render miniature luminous Aura Node inside the jar!
+      auraNodes.push({ x: baseX + lx, y: baseY + ly, z: baseZ + lz, kind: "jar" })
+    }
   }
   let highestNonAirY = -1
   for (let y = 15; y >= 0; y--) {
@@ -299,7 +315,7 @@ export function decodeSubChunk(
     }
     if (highestNonAirY >= 0) break
   }
-  return { subChunk, voxels, appearances, teMap, forestryMachines, trophies, signs, customModels, drawerDisplays, atlas, highestNonAirY }
+  return { subChunk, voxels, appearances, teMap, forestryMachines, trophies, signs, customModels, drawerDisplays, auraNodes, atlas, highestNonAirY }
 }
 
 export interface BuiltSubChunkGeometry {
@@ -1078,24 +1094,6 @@ function emitPedestal3D(
   emitSubBoxFaces(buf, faces, false, wx, wy, wz, 0.0625, 0, 0.0625, 0.9375, 0.25, 0.9375, true)
   emitSubBoxFaces(buf, faces, false, wx, wy, wz, 0.25, 0.25, 0.25, 0.75, 0.75, 0.75, true)
   emitSubBoxFaces(buf, faces, false, wx, wy, wz, 0.125, 0.75, 0.125, 0.875, 1.0, 0.875, true)
-}
-
-/**
- * Emits a luminous Thaumcraft Aura Node (:0) or Nitor (:1) floating orb!
- */
-function emitAuraNode3D(
-  opBuf: MeshBuffers,
-  trBuf: MeshBuffers,
-  faces: [FaceUV, FaceUV, FaceUV, FaceUV, FaceUV, FaceUV],
-  wx: number,
-  wy: number,
-  wz: number,
-  isNitor: boolean
-) {
-  const core = isNitor ? 0.14 : 0.18
-  const halo = isNitor ? 0.24 : 0.34
-  emitUniformBox(opBuf, faces[0], true, wx, wy, wz, 0.5 - core, 0.5 - core, 0.5 - core, 0.5 + core, 0.5 + core, 0.5 + core, true)
-  emitUniformBox(trBuf, faces[0], true, wx, wy, wz, 0.5 - halo, 0.5 - halo, 0.5 - halo, 0.5 + halo, 0.5 + halo, 0.5 + halo, true)
 }
 
 /**
@@ -1912,7 +1910,13 @@ export function buildSubChunkGeometry(
               break
 
             case "aura_node":
-              emitAuraNode3D(opBuf, trBuf, app.faces, wx, wy, wz, app.meta === 1)
+              // Rendered by World3DEngine.syncAuraNodes() using real Thaumcraft nodes.png + node_bubble.png luminous sprites!
+              break
+
+            case "cactus":
+              // Vanilla 14x16x14 inset cactus with fullUv=false so 1px transparent spike margins on
+              // cactus_top.png & cactus_side.png are cleanly cropped and top meets sides with ZERO gap!
+              emitSubBoxFaces(cutBuf, app.faces, false, wx, wy, wz, 0.0625, 0, 0.0625, 0.9375, 1, 0.9375, false)
               break
 
             case "tank": {
