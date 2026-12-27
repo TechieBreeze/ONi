@@ -772,20 +772,40 @@ export class World3DEngine {
     const dmg = parts.length >= 3 ? Number(parts[2]) || 0 : 0
 
     // 1. Exact GregTech 5u MetaGeneratedItem prefix resolution by damage / 1000
+    const hitGtPref = (pref: string) =>
+      hit(`gregtech:materialicons/metallic/${pref}`) ||
+      hit(`gregtech:materialicons/dull/${pref}`) ||
+      hit(`gregtech:materialicons/none/${pref}`) ||
+      hit(`gregtech:materialicons/gem_vertical/${pref}`)
+
     if (idLow.startsWith("gregtech:gt.metaitem.01:") && dmg < 32000) {
       const pIdx = Math.floor(dmg / 1000)
       const gt01Map: Record<number, string> = {
         0: "dusttiny", 1: "dustsmall", 2: "dust", 3: "dustimpure", 4: "dustpure",
-        5: "dustimpure", 6: "dustpure", 7: "dustpure", 8: "gem", 9: "nugget",
-        11: "ingot", 12: "ingot", 17: "plate", 18: "plate", 19: "plate",
-        23: "ingot", 27: "nugget", 28: "nugget", 29: "nugget", 30: "cell",
+        5: "crushed", 6: "crushedpurified", 7: "crushedcentrifuged", 8: "gem", 9: "nugget",
+        11: "ingot", 12: "ingothot", 13: "ingot", 14: "ingot", 15: "ingot", 16: "ingot",
+        17: "plate", 18: "plate", 19: "plate", 20: "plate", 21: "plate", 22: "plate",
+        23: "stick", 24: "lens", 25: "round", 26: "bolt", 27: "screw", 28: "ring", 29: "foil",
+        30: "cell", 31: "cellplasma",
       }
       const pref = gt01Map[pIdx] || "dust"
-      const h = hit(`gregtech:materialicons/metallic/${pref}`) || hit(`gregtech:materialicons/dull/${pref}`)
+      const h = hitGtPref(pref)
+      if (h) return h
+    }
+    if (idLow.startsWith("gregtech:gt.metaitem.02:") && dmg < 32000) {
+      const pIdx = Math.floor(dmg / 1000)
+      const gt02Map: Record<number, string> = {
+        2: "geargtsmall", 3: "geargt", 16: "spring", 17: "springsmall", 18: "wirefine",
+        19: "wirefine", 20: "rotor", 21: "rotor", 22: "sticklong", 23: "sticklong",
+        24: "gemchipped", 25: "gemflawed", 26: "gemflawless", 27: "gemexquisite",
+      }
+      const h = hitGtPref(gt02Map[pIdx] || "geargt")
       if (h) return h
     }
     if (idLow.startsWith("gregtech:gt.metaitem.03:") && dmg < 32000) {
-      const h = hit("gregtech:materialicons/metallic/dustimpure") || hit("gregtech:materialicons/metallic/dust")
+      const pIdx = Math.floor(dmg / 1000)
+      const pref = pIdx === 5 ? "oreraw" : pIdx === 4 ? "nanites" : "oreraw"
+      const h = hitGtPref(pref)
       if (h) return h
     }
 

@@ -240,8 +240,15 @@ function main() {
       const dom = m[1].toLowerCase()
       const rel = m[2].toLowerCase()
       if (!KEEP_DOMAINS.has(dom)) continue
-      // Skip non-METALLIC GT materialicon duplicates (we only need METALLIC + gt.metaitem.* + standard items!)
-      if (dom === "gregtech" && rel.startsWith("materialicons/") && !rel.startsWith("materialicons/metallic/") && !rel.startsWith("materialicons/dull/") && !rel.startsWith("materialicons/gem_vertical/")) {
+      // Skip redundant GT materialicon style duplicates (keep METALLIC + DULL + NONE + GEM_VERTICAL + gt.metaitem.*!)
+      if (
+        dom === "gregtech" &&
+        rel.startsWith("materialicons/") &&
+        !rel.startsWith("materialicons/metallic/") &&
+        !rel.startsWith("materialicons/dull/") &&
+        !rel.startsWith("materialicons/none/") &&
+        !rel.startsWith("materialicons/gem_vertical/")
+      ) {
         continue
       }
       if (rel.endsWith("_overlay") || rel.includes("/overlay")) continue
