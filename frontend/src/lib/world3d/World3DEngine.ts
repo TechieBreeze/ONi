@@ -557,19 +557,20 @@ export class World3DEngine {
       } else {
         // Real TwilightForest Boss Head Trophy (.obj + .png)!
         // meta: 1=floor (rot by trophyRot * 22.5°), 2=north wall (-Z), 3=south wall (+Z), 4=west wall (-X), 5=east wall (+X)
+        // Techne mob heads face -Z locally; rotate so wall-mounted trophies look outward from their wall!
         const dir = inst.meta & 7
         if (dir === 2) {
           group.position.z += 0.24
-          group.rotation.y = Math.PI
+          group.rotation.y = 0
         } else if (dir === 3) {
           group.position.z -= 0.24
-          group.rotation.y = 0
+          group.rotation.y = Math.PI
         } else if (dir === 4) {
           group.position.x += 0.24
-          group.rotation.y = -Math.PI / 2
+          group.rotation.y = Math.PI / 2
         } else if (dir === 5) {
           group.position.x -= 0.24
-          group.rotation.y = Math.PI / 2
+          group.rotation.y = -Math.PI / 2
         } else {
           group.position.y -= 0.45
           group.rotation.y = (-inst.trophyRot * 22.5 * Math.PI) / 180

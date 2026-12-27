@@ -81,6 +81,17 @@ export type BlockShape =
   | "aura_node"
   | "anvil"
   | "door"
+  | "lever"
+  | "sign_wall"
+  | "sign_standing"
+  | "table"
+  | "casting_basin"
+  | "cauldron"
+  | "mana_pool"
+  | "lantern"
+  | "flower_pot"
+  | "bed"
+  | "drying_rack"
   | "low_block"
   | "forestry_machine"
   | "launch_pad"
@@ -218,6 +229,51 @@ export function classifyBlockShape(blockId: string): { shape: BlockShape; meta: 
   }
   if ((lower === "tconstruct:searedblock" || lower === "tconstruct:searedblocknether") && meta === 1) {
     return { shape: "faucet", meta }
+  }
+  if ((lower === "tconstruct:searedblock" || lower === "tconstruct:searedblocknether") && meta === 0) {
+    return { shape: "table", meta }
+  }
+  if ((lower === "tconstruct:searedblock" || lower === "tconstruct:searedblocknether") && meta === 2) {
+    return { shape: "casting_basin", meta }
+  }
+  if (
+    lower === "tconstruct:craftingstation" ||
+    lower === "tconstruct:toolforgeblock" ||
+    (lower === "tconstruct:toolstationblock" && meta !== 5) ||
+    lower === "thaumcraft:blocktable"
+  ) {
+    return { shape: "table", meta }
+  }
+  if (lower === "tconstruct:armor.dryingrack") {
+    return { shape: "drying_rack", meta }
+  }
+  if (lower === "minecraft:lever") {
+    return { shape: "lever", meta }
+  }
+  if (lower === "minecraft:wall_sign" || (lower.startsWith("etfuturum:sign_") && meta >= 2 && meta <= 5)) {
+    return { shape: "sign_wall", meta }
+  }
+  if (lower === "minecraft:standing_sign" || lower.startsWith("etfuturum:sign_")) {
+    return { shape: "sign_standing", meta }
+  }
+  if (lower === "minecraft:cauldron" || (lower === "thaumcraft:blockmetaldevice" && meta === 0)) {
+    return { shape: "cauldron", meta }
+  }
+  if (lower === "botania:pool") {
+    return { shape: "mana_pool", meta }
+  }
+  if (
+    (lower === "thaumcraft:blockmetaldevice" && (meta === 2 || meta === 7 || meta === 8)) ||
+    (lower === "thaumcraft:blockstonedevice" && meta === 2) ||
+    lower === "botania:spreader"
+  ) {
+    return { shape: "lantern", meta }
+  }
+  if (lower === "minecraft:flower_pot") {
+    return { shape: "flower_pot", meta }
+  }
+  if (lower === "minecraft:bed" || lower.endsWith("_bed")) {
+    return { shape: "bed", meta }
   }
   if (lower === "thaumcraft:blockjar" || lower === "magicbees:effectjar") {
     return { shape: "jar", meta }
@@ -827,31 +883,45 @@ export class TextureAtlasManager {
    * - EnderIO Reservoir (real reservoirMb* connected textures)
    * - Minecraft Glass & Stained Glass (real Angelica CTM glass)
    * - GT5u Heating Coils gt.blockcasings5:0..13 (real GT5u CTM coils)
+   * - Forestry Alveary (real alveary.left / alveary.plain / alveary.right / alveary.entrance side panels)
    */
   public hasCtm(blockId: string): boolean {
-    const { base } = parseBlockMeta(blockId)
+    const { base, meta } = parseBlockMeta(blockId)
     const lower = base.toLowerCase()
     return (
       lower === "enderio:blockreservoir" ||
       lower === "minecraft:glass" ||
       lower === "minecraft:stained_glass" ||
-      lower === "gregtech:gt.blockcasings5"
+      lower === "gregtech:gt.blockcasings5" ||
+      (lower === "forestry:alveary" && meta === 0)
     )
   }
 
   /**
    * Resolves a real Connected Texture (CTM) tile UV given the 4 co-planar neighbors
-   * `(up, right, down, left)` in face UV space.
+   * `(up, right, down, left)` in face UV space (plus `faceIdx` for side-specific CTM like Alveary).
    */
   public getConnectedFaceUv(
     blockId: string,
     up: boolean,
     right: boolean,
     down: boolean,
-    left: boolean
+    left: boolean,
+    faceIdx = 4
   ): FaceUV | null {
     const { base, meta } = parseBlockMeta(blockId)
     const lower = base.toLowerCase()
+
+    // Forestry 3x3x3 Alveary real side panels: left corner, center plain, right corner, top entrance!
+    if (lower === "forestry:alveary" && meta === 0) {
+      if (faceIdx === 0 || faceIdx === 1) return null
+      let key = "forestry:apiculture/alveary.plain"
+      if (!up && down && left && right) key = "forestry:apiculture/alveary.entrance"
+      else if (!left && right) key = "forestry:apiculture/alveary.left"
+      else if (left && !right) key = "forestry:apiculture/alveary.right"
+      const c = this.remoteTileCoords.get(key)
+      return c ? this.rectToUv(c[0], c[1], [1, 1, 1]) : null
+    }
 
     if (lower === "enderio:blockreservoir") {
       let key = "enderio:reservoir"

@@ -577,7 +577,8 @@ function emitHopper3D(
 }
 
 /**
- * Emits ExtraUtilities Trash Can (tapered bin body + overhanging rimmed lid + top handle).
+ * Emits ExtraUtilities Trash Can using EXACT cropped UVs (`fullUv = false`) matching
+ * the real `trashcan.png` / `trashcan_top.png` pixel bounds (bin 2..13, lid 1..14, handle 5..10)!
  */
 function emitTrashCan3D(
   buf: MeshBuffers,
@@ -586,12 +587,234 @@ function emitTrashCan3D(
   wy: number,
   wz: number
 ) {
-  // Bin body (12x10x12)
-  emitSubBoxFaces(buf, faces, false, wx, wy, wz, 0.125, 0, 0.125, 0.875, 0.625, 0.875, true)
-  // Overhanging lid (14x3x14)
-  emitSubBoxFaces(buf, faces, false, wx, wy, wz, 0.0625, 0.625, 0.0625, 0.9375, 0.8125, 0.9375, true)
-  // Lid handle bar
-  emitSubBoxFaces(buf, faces, false, wx, wy, wz, 0.3125, 0.8125, 0.4375, 0.6875, 0.875, 0.5625, true)
+  emitSubBoxFaces(buf, faces, false, wx, wy, wz, 0.125, 0, 0.125, 0.875, 0.625, 0.875, false)
+  emitSubBoxFaces(buf, faces, false, wx, wy, wz, 0.0625, 0.625, 0.0625, 0.9375, 0.875, 0.9375, false)
+  emitSubBoxFaces(buf, faces, false, wx, wy, wz, 0.3125, 0.875, 0.4375, 0.6875, 0.9375, 0.5625, false)
+}
+
+/**
+ * Emits a real tilted 3D box (used for wall-mounted Torches & powered/unpowered Levers!).
+ * Rotates local `(x - px, y - py, z - pz)` around X (`rx`) and Z (`rz`) before adding `(wx + px, wy + py, wz + pz)`.
+ */
+function emitTiltedBox(
+  buf: MeshBuffers,
+  uv: FaceUV,
+  emissive: boolean,
+  wx: number,
+  wy: number,
+  wz: number,
+  x0: number,
+  y0: number,
+  z0: number,
+  x1: number,
+  y1: number,
+  z1: number,
+  px: number,
+  py: number,
+  pz: number,
+  rx: number,
+  rz: number,
+  uvX0 = 0.4375,
+  uvY0 = 0.0,
+  uvX1 = 0.5625,
+  uvY1 = 0.625
+) {
+  const cx = Math.cos(rx), sx = Math.sin(rx)
+  const cz = Math.cos(rz), sz = Math.sin(rz)
+  const xform = (x: number, y: number, z: number): [number, number, number] => {
+    let lx = x - px, ly = y - py, lz = z - pz
+    if (rx) {
+      const ny = ly * cx - lz * sx
+      const nz = ly * sx + lz * cx
+      ly = ny; lz = nz
+    }
+    if (rz) {
+      const nx = lx * cz - ly * sz
+      const ny = lx * sz + ly * cz
+      lx = nx; ly = ny
+    }
+    return [wx + px + lx, wy + py + ly, wz + pz + lz]
+  }
+  const dx = x1 - x0, dy = y1 - y0, dz = z1 - z0
+  const du = uv.u1 - uv.u0, dv = uv.v1 - uv.v0
+  for (let f = 0; f < 6; f++) {
+    const face = FACES[f]
+    const vStart = buf.pos.length / 3
+    const shade = emissive ? Math.min(1.18, face.shade + 0.25) : face.shade
+    const r = Math.min(1.25, uv.tint[0] * shade)
+    const g = Math.min(1.25, uv.tint[1] * shade)
+    const b = Math.min(1.25, uv.tint[2] * shade)
+    const su0 = uv.u0 + du * uvX0
+    const su1 = uv.u0 + du * uvX1
+    const sv0 = f === 0 ? uv.v0 + dv * (uvY1 - 0.125) : uv.v0 + dv * uvY0
+    const sv1 = f === 1 ? uv.v0 + dv * (uvY0 + 0.125) : uv.v0 + dv * uvY1
+    const cuvs: [number, number][] = [[su0, sv0], [su1, sv0], [su1, sv1], [su0, sv1]]
+    for (let c = 0; c < 4; c++) {
+      const k = face.corners[c]
+      const [tx, ty, tz] = xform(x0 + k[0] * dx, y0 + k[1] * dy, z0 + k[2] * dz)
+      buf.pos.push(tx, ty, tz)
+      buf.norm.push(face.dir[0], face.dir[1], face.dir[2])
+      buf.uv.push(cuvs[c][0], cuvs[c][1])
+      buf.col.push(r, g, b)
+    }
+    buf.idx.push(vStart, vStart + 1, vStart + 2, vStart, vStart + 2, vStart + 3)
+  }
+}
+
+/**
+ * Emits a real Minecraft 1.7.10 Torch (floor meta 5/0 OR wall-attached tilted meta 1=W, 2=E, 3=N, 4=S)
+ * using exact 2px-centered torch UVs (cols 7..8, rows 6..15)!
+ */
+function emitTorch3D(
+  buf: MeshBuffers,
+  faces: [FaceUV, FaceUV, FaceUV, FaceUV, FaceUV, FaceUV],
+  emissive: boolean,
+  wx: number,
+  wy: number,
+  wz: number,
+  meta: number
+) {
+  const uv = faces[4]
+  const m = meta & 7
+  const tilt = 0.4 // ~23 deg wall tilt matching vanilla RenderBlocks.renderTorchAtAngle
+  if (m === 1) {
+    // Attached to West (-X) wall, tilted toward +X
+    emitTiltedBox(buf, uv, emissive, wx, wy, wz, 0.04, 0.2, 0.4375, 0.165, 0.825, 0.5625, 0.1, 0.2, 0.5, 0, -tilt)
+  } else if (m === 2) {
+    // Attached to East (+X) wall, tilted toward -X
+    emitTiltedBox(buf, uv, emissive, wx, wy, wz, 0.835, 0.2, 0.4375, 0.96, 0.825, 0.5625, 0.9, 0.2, 0.5, 0, tilt)
+  } else if (m === 3) {
+    // Attached to North (-Z) wall, tilted toward +Z
+    emitTiltedBox(buf, uv, emissive, wx, wy, wz, 0.4375, 0.2, 0.04, 0.5625, 0.825, 0.165, 0.5, 0.2, 0.1, tilt, 0)
+  } else if (m === 4) {
+    // Attached to South (+Z) wall, tilted toward -Z
+    emitTiltedBox(buf, uv, emissive, wx, wy, wz, 0.4375, 0.2, 0.835, 0.5625, 0.825, 0.96, 0.5, 0.2, 0.9, -tilt, 0)
+  } else {
+    // Floor upright torch (meta 5 or 0)
+    emitTiltedBox(buf, uv, emissive, wx, wy, wz, 0.4375, 0, 0.4375, 0.5625, 0.625, 0.5625, 0.5, 0, 0.5, 0, 0)
+  }
+}
+
+/**
+ * Emits a real Minecraft 1.7.10 Lever (cobblestone baseplate attached to wall/floor/ceiling + tilted lever stick).
+ */
+function emitLever3D(
+  buf: MeshBuffers,
+  faces: [FaceUV, FaceUV, FaceUV, FaceUV, FaceUV, FaceUV],
+  atlas: TextureAtlasManager,
+  wx: number,
+  wy: number,
+  wz: number,
+  meta: number
+) {
+  const baseUv = atlas.resolveBlock("minecraft:cobblestone")?.faces[0] || atlas.getTintedMetalUv("#7c8087")
+  const stickUv = faces[4]
+  const m = meta & 7
+  const powered = (meta & 8) !== 0
+  const s = powered ? -0.62 : 0.62
+  if (m === 1) {
+    // West (-X) wall
+    emitUniformBox(buf, baseUv, false, wx, wy, wz, 0, 0.25, 0.3125, 0.1875, 0.75, 0.6875)
+    emitTiltedBox(buf, stickUv, false, wx, wy, wz, 0.12, 0.4375, 0.4375, 0.245, 0.96, 0.5625, 0.15, 0.5, 0.5, 0, -Math.PI / 2 + s)
+  } else if (m === 2) {
+    // East (+X) wall
+    emitUniformBox(buf, baseUv, false, wx, wy, wz, 0.8125, 0.25, 0.3125, 1, 0.75, 0.6875)
+    emitTiltedBox(buf, stickUv, false, wx, wy, wz, 0.755, 0.4375, 0.4375, 0.88, 0.96, 0.5625, 0.85, 0.5, 0.5, 0, Math.PI / 2 - s)
+  } else if (m === 3) {
+    // North (-Z) wall
+    emitUniformBox(buf, baseUv, false, wx, wy, wz, 0.3125, 0.25, 0, 0.6875, 0.75, 0.1875)
+    emitTiltedBox(buf, stickUv, false, wx, wy, wz, 0.4375, 0.4375, 0.12, 0.5625, 0.96, 0.245, 0.5, 0.5, 0.15, Math.PI / 2 - s, 0)
+  } else if (m === 4) {
+    // South (+Z) wall
+    emitUniformBox(buf, baseUv, false, wx, wy, wz, 0.3125, 0.25, 0.8125, 0.6875, 0.75, 1)
+    emitTiltedBox(buf, stickUv, false, wx, wy, wz, 0.4375, 0.4375, 0.755, 0.5625, 0.96, 0.88, 0.5, 0.5, 0.85, -Math.PI / 2 + s, 0)
+  } else if (m === 0 || m === 7) {
+    // Ceiling
+    emitUniformBox(buf, baseUv, false, wx, wy, wz, 0.3125, 0.8125, 0.25, 0.6875, 1, 0.75)
+    emitTiltedBox(buf, stickUv, false, wx, wy, wz, 0.4375, 0.35, 0.4375, 0.5625, 0.88, 0.5625, 0.5, 0.85, 0.5, s, 0)
+  } else {
+    // Floor (meta 5 or 6)
+    const alongX = m === 6
+    emitUniformBox(buf, baseUv, false, wx, wy, wz, alongX ? 0.25 : 0.3125, 0, alongX ? 0.3125 : 0.25, alongX ? 0.75 : 0.6875, 0.1875, alongX ? 0.6875 : 0.75)
+    emitTiltedBox(buf, stickUv, false, wx, wy, wz, 0.4375, 0.12, 0.4375, 0.5625, 0.66, 0.5625, 0.5, 0.15, 0.5, alongX ? 0 : s, alongX ? s : 0)
+  }
+}
+
+/**
+ * Emits a real Wall Sign or Standing Sign (thin wooden board + optional post).
+ */
+function emitSign3D(
+  buf: MeshBuffers,
+  faces: [FaceUV, FaceUV, FaceUV, FaceUV, FaceUV, FaceUV],
+  wx: number,
+  wy: number,
+  wz: number,
+  isWall: boolean,
+  meta: number
+) {
+  if (isWall) {
+    const m = meta & 7
+    const t = 0.08
+    if (m === 2) emitSubBoxFaces(buf, faces, false, wx, wy, wz, 0.04, 0.28, 1 - t, 0.96, 0.78, 1)
+    else if (m === 3) emitSubBoxFaces(buf, faces, false, wx, wy, wz, 0.04, 0.28, 0, 0.96, 0.78, t)
+    else if (m === 4) emitSubBoxFaces(buf, faces, false, wx, wy, wz, 1 - t, 0.28, 0.04, 1, 0.78, 0.96)
+    else emitSubBoxFaces(buf, faces, false, wx, wy, wz, 0, 0.28, 0.04, t, 0.78, 0.96)
+  } else {
+    // Standing sign post + board
+    emitSubBoxFaces(buf, faces, false, wx, wy, wz, 0.45, 0, 0.45, 0.55, 0.56, 0.55)
+    const alongZ = ((meta & 15) >= 2 && (meta & 15) <= 6) || ((meta & 15) >= 10 && (meta & 15) <= 14)
+    if (alongZ) emitSubBoxFaces(buf, faces, false, wx, wy, wz, 0.46, 0.56, 0.04, 0.54, 1.04, 0.96)
+    else emitSubBoxFaces(buf, faces, false, wx, wy, wz, 0.04, 0.56, 0.46, 0.96, 1.04, 0.54)
+  }
+}
+
+/**
+ * Emits a 4-leg Work Table (Tinkers' Crafting Station, Tool Station, Part Builder, Stencil Table,
+ * Casting Table, Tool Forge, Thaumcraft Table).
+ */
+function emitTable3D(
+  buf: MeshBuffers,
+  faces: [FaceUV, FaceUV, FaceUV, FaceUV, FaceUV, FaceUV],
+  wx: number,
+  wy: number,
+  wz: number
+) {
+  // Tabletop slab (y = 0.75..1.0)
+  emitSubBoxFaces(buf, faces, false, wx, wy, wz, 0, 0.75, 0, 1, 1, 1, false)
+  // 4 sturdy corner legs (4x12x4)
+  emitSubBoxFaces(buf, faces, false, wx, wy, wz, 0, 0, 0, 0.25, 0.75, 0.25, false)
+  emitSubBoxFaces(buf, faces, false, wx, wy, wz, 0.75, 0, 0, 1, 0.75, 0.25, false)
+  emitSubBoxFaces(buf, faces, false, wx, wy, wz, 0, 0, 0.75, 0.25, 0.75, 1, false)
+  emitSubBoxFaces(buf, faces, false, wx, wy, wz, 0.75, 0, 0.75, 1, 0.75, 1, false)
+}
+
+/**
+ * Emits a hollow open-top square basin with 4 walls, inner floor, and 4 corner feet
+ * (used for Tinkers' Casting Basin, Minecraft Cauldron, Thaumcraft Crucible, Botania Mana Pool).
+ */
+function emitBasin3D(
+  buf: MeshBuffers,
+  faces: [FaceUV, FaceUV, FaceUV, FaceUV, FaceUV, FaceUV],
+  wx: number,
+  wy: number,
+  wz: number,
+  height = 1.0,
+  wallT = 0.125,
+  hasFeet = true
+) {
+  const floorBot = hasFeet ? 0.125 : 0
+  const floorTop = floorBot + 0.125
+  if (hasFeet) {
+    emitSubBoxFaces(buf, faces, false, wx, wy, wz, 0, 0, 0, 0.25, floorBot, 0.25, false)
+    emitSubBoxFaces(buf, faces, false, wx, wy, wz, 0.75, 0, 0, 1, floorBot, 0.25, false)
+    emitSubBoxFaces(buf, faces, false, wx, wy, wz, 0, 0, 0.75, 0.25, floorBot, 1, false)
+    emitSubBoxFaces(buf, faces, false, wx, wy, wz, 0.75, 0, 0.75, 1, floorBot, 1, false)
+  }
+  emitSubBoxFaces(buf, faces, false, wx, wy, wz, 0, floorBot, 0, 1, floorTop, 1, false)
+  emitSubBoxFaces(buf, faces, false, wx, wy, wz, 0, floorTop, 0, 1, height, wallT, false)
+  emitSubBoxFaces(buf, faces, false, wx, wy, wz, 0, floorTop, 1 - wallT, 1, height, 1, false)
+  emitSubBoxFaces(buf, faces, false, wx, wy, wz, 0, floorTop, wallT, wallT, height, 1 - wallT, false)
+  emitSubBoxFaces(buf, faces, false, wx, wy, wz, 1 - wallT, floorTop, wallT, 1, height, 1 - wallT, false)
 }
 
 /**
@@ -655,34 +878,55 @@ function emitSkull3D(
 }
 
 /**
- * Emits a Tinkers' Construct Seared Faucet (wall-mounted pouring spout).
+ * Emits a real Tinkers' Construct Seared Faucet attached flush to its adjacent Drain/Smeltery wall!
+ * attachDir: 2=attached to -Z wall (pours +Z), 3=attached to +Z wall, 4=attached to -X wall, 5=attached to +X wall
  */
 function emitFaucet3D(
   buf: MeshBuffers,
   faces: [FaceUV, FaceUV, FaceUV, FaceUV, FaceUV, FaceUV],
   wx: number,
   wy: number,
-  wz: number
+  wz: number,
+  attachDir: number
 ) {
-  emitSubBoxFaces(buf, faces, false, wx, wy, wz, 0.25, 0.25, 0.25, 0.75, 0.625, 0.75, true)
-  emitSubBoxFaces(buf, faces, false, wx, wy, wz, 0.3125, 0.125, 0.3125, 0.6875, 0.375, 0.6875, true)
+  // Real TConstruct FaucetRender U-channel spout (6px wide, 6px tall, 6px protruding from wall)
+  if (attachDir === 3) {
+    // Attached to +Z wall (z=0.625..1.0)
+    emitSubBoxFaces(buf, faces, false, wx, wy, wz, 0.25, 0.25, 0.625, 0.75, 0.375, 1.0, false)
+    emitSubBoxFaces(buf, faces, false, wx, wy, wz, 0.25, 0.375, 0.625, 0.375, 0.625, 1.0, false)
+    emitSubBoxFaces(buf, faces, false, wx, wy, wz, 0.625, 0.375, 0.625, 0.75, 0.625, 1.0, false)
+  } else if (attachDir === 4) {
+    // Attached to -X wall (x=0..0.375)
+    emitSubBoxFaces(buf, faces, false, wx, wy, wz, 0, 0.25, 0.25, 0.375, 0.375, 0.75, false)
+    emitSubBoxFaces(buf, faces, false, wx, wy, wz, 0, 0.375, 0.25, 0.375, 0.625, 0.375, false)
+    emitSubBoxFaces(buf, faces, false, wx, wy, wz, 0, 0.375, 0.625, 0.375, 0.625, 0.75, false)
+  } else if (attachDir === 5) {
+    // Attached to +X wall (x=0.625..1.0)
+    emitSubBoxFaces(buf, faces, false, wx, wy, wz, 0.625, 0.25, 0.25, 1.0, 0.375, 0.75, false)
+    emitSubBoxFaces(buf, faces, false, wx, wy, wz, 0.625, 0.375, 0.25, 1.0, 0.625, 0.375, false)
+    emitSubBoxFaces(buf, faces, false, wx, wy, wz, 0.625, 0.375, 0.625, 1.0, 0.625, 0.75, false)
+  } else {
+    // Default attached to -Z wall (z=0..0.375)
+    emitSubBoxFaces(buf, faces, false, wx, wy, wz, 0.25, 0.25, 0, 0.75, 0.375, 0.375, false)
+    emitSubBoxFaces(buf, faces, false, wx, wy, wz, 0.25, 0.375, 0, 0.375, 0.625, 0.375, false)
+    emitSubBoxFaces(buf, faces, false, wx, wy, wz, 0.625, 0.375, 0, 0.75, 0.625, 0.375, false)
+  }
 }
 
 /**
- * Emits a Thaumcraft Warded Essentia Jar (inset glass jar + wooden cork neck).
+ * Emits a Thaumcraft Warded Essentia Jar using EXACT cropped UVs (`fullUv = false`) matching
+ * real `jar_side.png` (glass body cols 3..12 rows 4..15, cork neck cols 5..10 rows 2..3) & `jar_top.png`!
  */
 function emitJar3D(
   opBuf: MeshBuffers,
-  cutBuf: MeshBuffers,
+  trBuf: MeshBuffers,
   faces: [FaceUV, FaceUV, FaceUV, FaceUV, FaceUV, FaceUV],
-  atlas: TextureAtlasManager,
   wx: number,
   wy: number,
   wz: number
 ) {
-  emitSubBoxFaces(cutBuf, faces, false, wx, wy, wz, 0.1875, 0, 0.1875, 0.8125, 0.75, 0.8125, true)
-  const corkUv = atlas.getTintedMetalUv("#7c5832")
-  emitUniformBox(opBuf, corkUv, false, wx, wy, wz, 0.3125, 0.75, 0.3125, 0.6875, 0.875, 0.6875, true)
+  emitSubBoxFaces(trBuf, faces, false, wx, wy, wz, 0.1875, 0, 0.1875, 0.8125, 0.75, 0.8125, false)
+  emitSubBoxFaces(opBuf, faces, false, wx, wy, wz, 0.3125, 0.75, 0.3125, 0.6875, 0.875, 0.6875, false)
 }
 
 /**
@@ -957,6 +1201,12 @@ export function buildSubChunkGeometry(
   const isSameCtmBlock = (idA: string, idB: string): boolean => {
     if (idA === idB) return true
     if (idA.startsWith("EnderIO:blockReservoir") && idB.startsWith("EnderIO:blockReservoir")) return true
+    if (
+      (idA.startsWith("Forestry:alveary") || idA.startsWith("ExtraBees:alveary")) &&
+      (idB.startsWith("Forestry:alveary") || idB.startsWith("ExtraBees:alveary"))
+    ) {
+      return true
+    }
     return false
   }
 
@@ -1007,7 +1257,7 @@ export function buildSubChunkGeometry(
         const dnSame = isSameCtmBlock(selfId, getBlockAtLocal(x - face.vAxis[0], y - face.vAxis[1], z - face.vAxis[2]).id)
         const rtSame = isSameCtmBlock(selfId, getBlockAtLocal(x + face.uAxis[0], y + face.uAxis[1], z + face.uAxis[2]).id)
         const lfSame = isSameCtmBlock(selfId, getBlockAtLocal(x - face.uAxis[0], y - face.uAxis[1], z - face.uAxis[2]).id)
-        const ctmUv = atlas.getConnectedFaceUv(selfId, upSame, rtSame, dnSame, lfSame)
+        const ctmUv = atlas.getConnectedFaceUv(selfId, upSame, rtSame, dnSame, lfSame, f)
         if (ctmUv) uv = ctmUv
       }
       const vStart = buf.pos.length / 3
@@ -1293,8 +1543,61 @@ export function buildSubChunkGeometry(
             }
 
             case "torch":
-              emitSubBoxFaces(buf, app.faces, app.emissive, wx, wy, wz, 0.4375, 0, 0.4375, 0.5625, 0.625, 0.5625)
+              emitTorch3D(opBuf, app.faces, app.emissive, wx, wy, wz, app.meta)
               break
+
+            case "lever":
+              emitLever3D(opBuf, app.faces, atlas, wx, wy, wz, app.meta)
+              break
+
+            case "sign_wall":
+              emitSign3D(opBuf, app.faces, wx, wy, wz, true, app.meta)
+              break
+
+            case "sign_standing":
+              emitSign3D(opBuf, app.faces, wx, wy, wz, false, app.meta)
+              break
+
+            case "table":
+              emitTable3D(opBuf, app.faces, wx, wy, wz)
+              break
+
+            case "casting_basin":
+              emitBasin3D(opBuf, app.faces, wx, wy, wz, 1.0, 0.125, true)
+              break
+
+            case "cauldron":
+              emitBasin3D(opBuf, app.faces, wx, wy, wz, 1.0, 0.125, true)
+              break
+
+            case "mana_pool":
+              emitBasin3D(opBuf, app.faces, wx, wy, wz, 0.5, 0.125, false)
+              break
+
+            case "lantern":
+              emitSubBoxFaces(opBuf, app.faces, app.emissive, wx, wy, wz, 0.25, 0.125, 0.25, 0.75, 0.875, 0.75, true)
+              break
+
+            case "flower_pot":
+              emitSubBoxFaces(opBuf, app.faces, false, wx, wy, wz, 0.3125, 0, 0.3125, 0.6875, 0.375, 0.6875, true)
+              break
+
+            case "bed":
+              emitSubBoxFaces(opBuf, app.faces, false, wx, wy, wz, 0, 0.1875, 0, 1, 0.5625, 1, false)
+              emitSubBoxFaces(opBuf, app.faces, false, wx, wy, wz, 0, 0, 0, 0.1875, 0.1875, 0.1875, false)
+              emitSubBoxFaces(opBuf, app.faces, false, wx, wy, wz, 0.8125, 0, 0, 1, 0.1875, 0.1875, false)
+              emitSubBoxFaces(opBuf, app.faces, false, wx, wy, wz, 0, 0, 0.8125, 0.1875, 0.1875, 1, false)
+              emitSubBoxFaces(opBuf, app.faces, false, wx, wy, wz, 0.8125, 0, 0.8125, 1, 0.1875, 1, false)
+              break
+
+            case "drying_rack": {
+              const d = app.meta & 7
+              if (d === 2) emitSubBoxFaces(opBuf, app.faces, false, wx, wy, wz, 0, 0.75, 0.875, 1, 1, 1)
+              else if (d === 3) emitSubBoxFaces(opBuf, app.faces, false, wx, wy, wz, 0, 0.75, 0, 1, 1, 0.125)
+              else if (d === 4) emitSubBoxFaces(opBuf, app.faces, false, wx, wy, wz, 0.875, 0.75, 0, 1, 1, 1)
+              else emitSubBoxFaces(opBuf, app.faces, false, wx, wy, wz, 0, 0.75, 0, 0.125, 1, 1)
+              break
+            }
 
             case "layer": {
               const isSnow = selfId.startsWith("minecraft:snow_layer")
@@ -1398,12 +1701,23 @@ export function buildSubChunkGeometry(
               emitSkull3D(opBuf, app.faces, wx, wy, wz)
               break
 
-            case "faucet":
-              emitFaucet3D(opBuf, app.faces, wx, wy, wz)
+            case "faucet": {
+              // Auto-snap Seared Faucet flush against adjacent Smeltery / Drain / Tank / Solid block!
+              let attachDir = 2
+              const hasSolid = (lx: number, ly: number, lz: number) => {
+                const nb = getBlockAtLocal(lx, ly, lz)
+                return Boolean(nb.app && (nb.app.occludes || /smeltery|tank|drain/i.test(nb.id)))
+              }
+              if (hasSolid(x, y, z - 1)) attachDir = 2
+              else if (hasSolid(x, y, z + 1)) attachDir = 3
+              else if (hasSolid(x - 1, y, z)) attachDir = 4
+              else if (hasSolid(x + 1, y, z)) attachDir = 5
+              emitFaucet3D(opBuf, app.faces, wx, wy, wz, attachDir)
               break
+            }
 
             case "jar":
-              emitJar3D(opBuf, cutBuf, app.faces, atlas, wx, wy, wz)
+              emitJar3D(opBuf, trBuf, app.faces, wx, wy, wz)
               break
 
             case "pedestal":

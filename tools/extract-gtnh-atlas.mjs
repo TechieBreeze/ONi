@@ -1137,14 +1137,32 @@ function buildModdedBlockRules(texIndex, existingRules, extraBlockIds) {
   }
   const tcCraftTop = pick(["tinker"], [/^craftingstation_top$/i])
   const tcCraftSide = pick(["tinker"], [/^craftingstation_side$/i])
+  const tcCraftBot = pick(["tinker"], [/^craftingstation_bottom$/i]) || tcCraftSide
+  const tcTsTop = pick(["tinker"], [/^toolstation_top$/i]) || tcCraftTop
   const tcTsSide = pick(["tinker"], [/^toolstation_side$/i]) || tcCraftSide
   const tcTsBot = pick(["tinker"], [/^toolstation_bottom$/i]) || tcTsSide
-  const tcTfTop = pick(["tinker"], [/^toolforge_top$/i]) || tcCraftTop
+  const tcTfTop = pick(["tinker"], [/^toolforge_top$/i]) || tcTsTop
   const tcTfSide = pick(["tinker"], [/^toolforge_iron$/i, /^toolforge_steel$/i]) || tcSearedBrick || tcTsSide
   if (tcCraftTop && tcCraftSide) {
-    blocks["TConstruct:CraftingStation"] = { top: tcCraftTop, bottom: tcCraftSide, side: tcCraftSide }
-    blocks["TConstruct:CraftingSlab"] = { top: tcCraftTop, bottom: tcCraftSide, side: tcCraftSide }
-    blocks["TConstruct:ToolStationBlock"] = { top: tcCraftTop, bottom: tcTsBot, side: tcTsSide }
+    blocks["TConstruct:CraftingStation"] = { top: tcCraftTop, bottom: tcCraftBot, side: tcCraftSide }
+    blocks["TConstruct:CraftingSlab"] = { top: tcCraftTop, bottom: tcCraftBot, side: pick(["tinker"], [/^craftingstation_slab_side$/i]) || tcCraftSide }
+    blocks["TConstruct:ToolStationBlock"] = { top: tcTsTop, bottom: tcTsBot, side: tcTsSide }
+    blocks["TConstruct:ToolStationBlock:0"] = { top: tcTsTop, bottom: tcTsBot, side: tcTsSide }
+    const woods = ["oak", "spruce", "birch", "jungle"]
+    for (let i = 0; i < 4; i++) {
+      const pbT = pick(["tinker"], [new RegExp(`^partbuilder_${woods[i]}_top$`, "i")]) || tcTsTop
+      const pbS = pick(["tinker"], [new RegExp(`^partbuilder_${woods[i]}_side$`, "i")]) || tcTsSide
+      const pbB = pick(["tinker"], [new RegExp(`^partbuilder_${woods[i]}_bottom$`, "i")]) || pbS
+      blocks[`TConstruct:ToolStationBlock:${1 + i}`] = { top: pbT, bottom: pbB, side: pbS }
+      const stT = pick(["tinker"], [new RegExp(`^stenciltable_${woods[i]}_top$`, "i")]) || tcTsTop
+      const stS = pick(["tinker"], [new RegExp(`^stenciltable_${woods[i]}_side$`, "i")]) || tcTsSide
+      const stB = pick(["tinker"], [new RegExp(`^stenciltable_${woods[i]}_bottom$`, "i")]) || stS
+      blocks[`TConstruct:ToolStationBlock:${10 + i}`] = { top: stT, bottom: stB, side: stS }
+    }
+    const pcT = pick(["tinker"], [/^patternchest_top$/i]) || tcTsTop
+    const pcS = pick(["tinker"], [/^patternchest_side$/i]) || tcTsSide
+    const pcB = pick(["tinker"], [/^patternchest_bottom$/i]) || pcS
+    blocks["TConstruct:ToolStationBlock:5"] = { top: pcT, bottom: pcB, side: pcS }
     blocks["TConstruct:ToolForgeBlock"] = { top: tcTfTop, bottom: tcTsBot, side: tcTfSide }
     blocks["TConstruct:Armor.DryingRack"] = { all: tcCraftSide }
   }
@@ -1201,7 +1219,16 @@ function buildModdedBlockRules(texIndex, existingRules, extraBlockIds) {
     blocks["Forestry:alveary:5"] = { top: forAlvBot, bottom: forAlvBot, side: forAlvValve }
     blocks["Forestry:alveary:6"] = { top: forAlvBot, bottom: forAlvBot, side: forAlvStab }
     blocks["Forestry:alveary:7"] = { top: forAlvBot, bottom: forAlvBot, side: forAlvSieve }
+    const ebMutator = pick(["forestry"], [/^apiculture\/alveary\.mutator\.off$/i]) || forAlvPlain
+    const ebFrame = pick(["forestry"], [/^apiculture\/alveary\.framehousing\.off$/i]) || forAlvPlain
     blocks["ExtraBees:alveary"] = { top: forAlvBot, bottom: forAlvBot, side: forAlvPlain }
+    blocks["ExtraBees:alveary:0"] = { top: forAlvBot, bottom: forAlvBot, side: ebMutator }
+    blocks["ExtraBees:alveary:1"] = { top: forAlvBot, bottom: forAlvBot, side: ebFrame }
+    blocks["ExtraBees:alveary:2"] = { top: forAlvBot, bottom: forAlvBot, side: forAlvPlain }
+    blocks["ExtraBees:alveary:3"] = { top: forAlvBot, bottom: forAlvBot, side: forAlvPlain }
+    blocks["ExtraBees:alveary:4"] = { top: forAlvBot, bottom: forAlvBot, side: ebMutator }
+    blocks["ExtraBees:alveary:5"] = { top: forAlvBot, bottom: forAlvBot, side: forAlvSwarm }
+    blocks["ExtraBees:alveary:6"] = { top: forAlvBot, bottom: forAlvBot, side: ebFrame }
   }
   const hiveSide = pick(["forestry"], [/^beehives\/beehive\.1\.side$/i])
   const hiveTop = pick(["forestry"], [/^beehives\/beehive\.1\.top$/i]) || hiveSide
