@@ -124,6 +124,16 @@ export interface CustomModelInstance {
   rotX?: number
   rotY?: number
   signLines?: string[]
+  signStates?: number[]
+}
+
+export interface DrawerDisplayInstance {
+  x: number
+  y: number
+  z: number
+  facing: number
+  drawerCount: number
+  slots: worldModel.WorldDrawerSlot[]
 }
 
 export interface DecodedSubChunk {
@@ -135,6 +145,7 @@ export interface DecodedSubChunk {
   trophies: TrophyInstance[]
   signs: SignTextInstance[]
   customModels: CustomModelInstance[]
+  drawerDisplays: DrawerDisplayInstance[]
   atlas: TextureAtlasManager
   highestNonAirY: number
 }
@@ -167,6 +178,7 @@ export function decodeSubChunk(
   const trophies: TrophyInstance[] = []
   const signs: SignTextInstance[] = []
   const customModels: CustomModelInstance[] = []
+  const drawerDisplays: DrawerDisplayInstance[] = []
   const baseX = subChunk.cx * 16
   const baseY = subChunk.cy * 16
   const baseZ = subChunk.cz * 16
@@ -254,8 +266,19 @@ export function decodeSubChunk(
           rotX: tv?.rotX,
           rotY: tv?.rotY,
           signLines: tv?.signLines,
+          signStates: tv?.signStates,
         })
       }
+    }
+    if (tv?.drawerSlots && tv.drawerSlots.length > 0) {
+      drawerDisplays.push({
+        x: baseX + lx,
+        y: baseY + ly,
+        z: baseZ + lz,
+        facing: tv.facing ?? 3,
+        drawerCount: tv.drawerCount ?? 1,
+        slots: tv.drawerSlots,
+      })
     }
   }
   let highestNonAirY = -1
@@ -269,7 +292,7 @@ export function decodeSubChunk(
     }
     if (highestNonAirY >= 0) break
   }
-  return { subChunk, voxels, appearances, teMap, forestryMachines, trophies, signs, customModels, atlas, highestNonAirY }
+  return { subChunk, voxels, appearances, teMap, forestryMachines, trophies, signs, customModels, drawerDisplays, atlas, highestNonAirY }
 }
 
 export interface BuiltSubChunkGeometry {
@@ -1903,6 +1926,12 @@ export function buildSubChunkGeometry(
               emitSubBoxFaces(cutBuf, tankFaces, false, wx, wy, wz, 0.125, 0, 0.125, 0.875, 1, 0.875, false, skip)
               break
             }
+
+            case "pattern_chest":
+              // Real Tinkers' Pattern Chest: 14/16 tall (0..0.875 Y) with fullUv=false so top 2 transparent rows
+              // of patternchest_side.png are cropped off cleanly and patternchest_top.png sits flush with ZERO gap!
+              emitSubBoxFaces(opBuf, app.faces, false, wx, wy, wz, 0, 0, 0, 1, 0.875, 1, false)
+              break
 
             case "low_block":
               emitSubBoxFaces(buf, app.faces, app.emissive, wx, wy, wz, 0, 0, 0, 1, 0.9375, 1)

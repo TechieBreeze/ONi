@@ -92,6 +92,7 @@ export type BlockShape =
   | "flower_pot"
   | "bed"
   | "drying_rack"
+  | "pattern_chest"
   | "low_block"
   | "forestry_machine"
   | "launch_pad"
@@ -256,6 +257,9 @@ export function classifyBlockShape(blockId: string): { shape: BlockShape; meta: 
   }
   if ((lower === "tconstruct:searedblock" || lower === "tconstruct:searedblocknether") && meta === 2) {
     return { shape: "casting_basin", meta }
+  }
+  if (lower === "tconstruct:toolstationblock" && meta === 5) {
+    return { shape: "pattern_chest", meta }
   }
   if (
     lower === "tconstruct:craftingstation" ||
@@ -691,6 +695,26 @@ export class TextureAtlasManager {
       this.procTileCoords.set(PROCEDURAL_TILES[i], [ox, oy])
     }
     this.resolvedCache.clear()
+  }
+
+  public getCanvas(): HTMLCanvasElement {
+    return this.canvas
+  }
+
+  /**
+   * Returns pixel rect `(x, y, w, h)` in `this.canvas` for a block's representative front/side face
+   * (used to draw real block icons on StorageDrawers front faces!).
+   */
+  public getBlockFacePixelRect(blockId: string): { x: number; y: number; w: number; h: number; tint: [number, number, number] } | null {
+    const app = this.resolveBlock(blockId)
+    if (!app) return null
+    const uv = app.faces[4] || app.faces[0]
+    if (!uv || this.atlasWidth <= 0 || this.atlasHeight <= 0) return null
+    const x = Math.round(uv.u0 * this.atlasWidth)
+    const y = Math.round((1 - uv.v1) * this.atlasHeight)
+    const w = Math.max(1, Math.round((uv.u1 - uv.u0) * this.atlasWidth))
+    const h = Math.max(1, Math.round((uv.v1 - uv.v0) * this.atlasHeight))
+    return { x, y, w, h, tint: uv.tint }
   }
 
   public async loadRemoteAtlas(httpBase: string): Promise<boolean> {

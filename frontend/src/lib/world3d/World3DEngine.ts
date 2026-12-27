@@ -8,6 +8,7 @@ import {
   decodeSubChunk,
   type CustomModelInstance,
   type DecodedSubChunk,
+  type DrawerDisplayInstance,
   type ForestryMachineInstance,
   type SignTextInstance,
   type TrophyInstance,
@@ -197,6 +198,7 @@ export class World3DEngine {
   private trophyGroup = new THREE.Group()
   private customModelGroup = new THREE.Group()
   private signTextGroup = new THREE.Group()
+  private drawerDisplayGroup = new THREE.Group()
   private playerGroup = new THREE.Group()
   private entityGroup = new THREE.Group()
   private skyDome: ReturnType<typeof createSkyDome>
@@ -210,6 +212,11 @@ export class World3DEngine {
   private trophyEntries = new Map<string, ForestryRenderEntry>()
   private customModelEntries = new Map<string, ForestryRenderEntry>()
   private signTextEntries = new Map<string, { group: THREE.Group; texture: THREE.CanvasTexture; digest: string }>()
+  private drawerDisplayEntries = new Map<string, { group: THREE.Group; texture: THREE.CanvasTexture; digest: string }>()
+  private itemAtlasImg: HTMLImageElement | null = null
+  private itemAtlasTiles: Record<string, [number, number]> = {}
+  private itemAtlasTileSize = 16
+  private itemAtlasLoaded = false
 
   private hemiLight: THREE.HemisphereLight
   private sunLight: THREE.DirectionalLight
@@ -341,6 +348,7 @@ export class World3DEngine {
     this.scene.add(this.trophyGroup)
     this.scene.add(this.customModelGroup)
     this.scene.add(this.signTextGroup)
+    this.scene.add(this.drawerDisplayGroup)
     this.scene.add(this.playerGroup)
     this.scene.add(this.entityGroup)
 
@@ -365,6 +373,7 @@ export class World3DEngine {
 
   public async loadRealAtlas(httpBase: string): Promise<boolean> {
     this.httpBase = httpBase.replace(/\/+$/, "")
+    this.loadItemAtlasAsync(this.httpBase)
     const ok = await this.atlas.loadRemoteAtlas(this.httpBase)
     if (ok) {
       this.opaqueMat.map = this.atlas.texture
@@ -618,7 +627,35 @@ export class World3DEngine {
     }
   }
 
-  private renderSignLinesToCanvas(lines: string[], isClipboard = false): HTMLCanvasElement {
+  private async loadItemAtlasAsync(httpBase: string) {
+    if (this.itemAtlasLoaded) return
+    try {
+      const mapRes = await fetch(`${httpBase}/api/world/item-atlas-map.json`)
+      if (!mapRes.ok) return
+      const mapJson = (await mapRes.json()) as { tileSize?: number; tiles?: Record<string, [number, number]> }
+      if (!mapJson || !mapJson.tiles) return
+      const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+        const el = new Image()
+        el.crossOrigin = "anonymous"
+        el.onload = () => resolve(el)
+        el.onerror = () => reject(new Error("item-atlas.png failed"))
+        el.src = `${httpBase}/api/world/item-atlas.png`
+      })
+      this.itemAtlasImg = img
+      this.itemAtlasTiles = mapJson.tiles
+      this.itemAtlasTileSize = mapJson.tileSize || 16
+      this.itemAtlasLoaded = true
+      // Force re-render any drawers that were drawn before the item atlas arrived
+      for (const entry of this.drawerDisplayEntries.values()) {
+        entry.digest = ""
+      }
+      this.syncDrawerDisplays()
+    } catch {
+      // Optional item atlas; drawers gracefully fall back to block atlas + name badges
+    }
+  }
+
+  private renderSignLinesToCanvas(lines: string[], isClipboard = false, states?: number[]): HTMLCanvasElement {
     const canvas = document.createElement("canvas")
     canvas.width = isClipboard ? 256 : 512
     canvas.height = isClipboard ? 320 : 256
@@ -627,13 +664,61 @@ export class World3DEngine {
     ctx.fillStyle = "#18120c"
     ctx.textBaseline = "middle"
     if (isClipboard) {
+      // Row 0 = title (centered near top of paper), Rows 1..9 = checklist items with checkbox states (0=empty, 1=check, 2=X)
+      const title = (lines[0] || "").replace(/§./g, "").trim()
+      if (title) {
+        ctx.textAlign = "center"
+        ctx.font = `700 18px system-ui, "Microsoft YaHei", "PingFang SC", sans-serif`
+        ctx.fillStyle = "#1a1410"
+        ctx.fillText(title.slice(0, 18), canvas.width / 2, 34, canvas.width - 36)
+        ctx.strokeStyle = "rgba(30, 22, 16, 0.35)"
+        ctx.lineWidth = 1.5
+        ctx.beginPath()
+        ctx.moveTo(24, 48)
+        ctx.lineTo(canvas.width - 24, 48)
+        ctx.stroke()
+      }
       ctx.textAlign = "left"
-      const maxRows = Math.min(10, lines.length)
-      const rowH = canvas.height / Math.max(6, maxRows + 1)
-      ctx.font = `700 ${Math.floor(rowH * 0.56)}px system-ui, "Microsoft YaHei", sans-serif`
-      for (let i = 0; i < maxRows; i++) {
-        const txt = (lines[i] || "").replace(/§./g, "").trim()
-        if (txt) ctx.fillText(txt.slice(0, 22), 18, 22 + i * rowH)
+      ctx.font = `600 13px system-ui, "Microsoft YaHei", "PingFang SC", sans-serif`
+      const startY = 66
+      const rowH = 26
+      const maxItems = Math.min(9, Math.max(0, lines.length - 1))
+      for (let i = 0; i < maxItems; i++) {
+        const txt = (lines[i + 1] || "").replace(/§./g, "").trim()
+        const st = states && i < states.length ? states[i] : 0
+        if (!txt && st === 0) continue
+        const cy = startY + i * rowH
+        // Draw crisp checkbox square at x=22..36
+        const bx = 22
+        const by = cy - 7
+        const bs = 14
+        ctx.strokeStyle = "#332a22"
+        ctx.lineWidth = 1.6
+        ctx.strokeRect(bx, by, bs, bs)
+        if (st === 1) {
+          // Green checkmark
+          ctx.strokeStyle = "#15803d"
+          ctx.lineWidth = 2.6
+          ctx.beginPath()
+          ctx.moveTo(bx + 2.5, by + 7.5)
+          ctx.lineTo(bx + 6, by + 11)
+          ctx.lineTo(bx + 12.5, by + 2.5)
+          ctx.stroke()
+        } else if (st === 2) {
+          // Red cross
+          ctx.strokeStyle = "#dc2626"
+          ctx.lineWidth = 2.4
+          ctx.beginPath()
+          ctx.moveTo(bx + 2.5, by + 2.5)
+          ctx.lineTo(bx + 11.5, by + 11.5)
+          ctx.moveTo(bx + 11.5, by + 2.5)
+          ctx.lineTo(bx + 2.5, by + 11.5)
+          ctx.stroke()
+        }
+        if (txt) {
+          ctx.fillStyle = st === 1 ? "#3f4f3f" : "#1c1612"
+          ctx.fillText(txt.slice(0, 20), 43, cy, canvas.width - 58)
+        }
       }
     } else {
       ctx.textAlign = "center"
@@ -651,6 +736,251 @@ export class World3DEngine {
       }
     }
     return canvas
+  }
+
+  private formatDrawerCount(n: number): string {
+    if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`
+    if (n >= 10_000) return `${Math.round(n / 1000)}k`
+    if (n >= 1000) return `${(n / 1000).toFixed(1)}k`
+    return String(n)
+  }
+
+  private lookupItemIconCoord(slot: worldModel.WorldDrawerSlot): [number, number] | null {
+    if (!this.itemAtlasLoaded) return null
+    const tiles = this.itemAtlasTiles
+    const tryKey = (k: string) => tiles[k] || null
+    const icon = (slot.icon || "").toLowerCase()
+    if (icon) {
+      const exact = tryKey(icon)
+      if (exact) return exact
+      // Try GregTech prefix fallbacks (dull / gem_vertical / dust / ingot)
+      if (icon.startsWith("gregtech:materialicons/metallic/")) {
+        const pref = icon.slice("gregtech:materialicons/metallic/".length)
+        const c1 = tryKey(`gregtech:materialicons/dull/${pref}`) || tryKey(`gregtech:materialicons/gem_vertical/${pref}`)
+        if (c1) return c1
+        if (pref.includes("dust")) return tryKey("gregtech:materialicons/metallic/dust")
+        if (pref.includes("ingot")) return tryKey("gregtech:materialicons/metallic/ingot")
+        if (pref.includes("plate")) return tryKey("gregtech:materialicons/metallic/plate")
+        if (pref.includes("gem")) return tryKey("gregtech:materialicons/metallic/gem")
+        if (pref.includes("crushed")) return tryKey("gregtech:materialicons/metallic/crushed")
+        if (pref.includes("wire") || pref.includes("cable")) return tryKey("gregtech:materialicons/metallic/wirefine")
+        if (pref.includes("pipe")) return tryKey("gregtech:materialicons/metallic/pipemedium")
+        if (pref.includes("cell")) return tryKey("gregtech:materialicons/metallic/cell")
+      }
+      // Common vanilla/mod name mappings (e.g. minecraft:redstone -> minecraft:redstone_dust, item.foo -> foo)
+      const [dom, rawPath] = icon.split(":")
+      if (dom && rawPath) {
+        const cleaned = rawPath.replace(/^item\./, "").replace(/^tile\./, "")
+        const cands = [
+          `${dom}:${cleaned}`,
+          `${dom}:${cleaned}_dust`,
+          `${dom}:${cleaned}_ingot`,
+          `${dom}:${cleaned}_gem`,
+        ]
+        for (const c of cands) {
+          if (tiles[c]) return tiles[c]
+        }
+      }
+    }
+    return null
+  }
+
+  private drawTintedSprite(
+    ctx: CanvasRenderingContext2D,
+    srcImg: CanvasImageSource,
+    sx: number,
+    sy: number,
+    sw: number,
+    sh: number,
+    dx: number,
+    dy: number,
+    dw: number,
+    dh: number,
+    tintHex?: string
+  ) {
+    ctx.imageSmoothingEnabled = false
+    if (!tintHex || tintHex === "#ffffff") {
+      ctx.drawImage(srcImg, sx, sy, sw, sh, dx, dy, dw, dh)
+      return
+    }
+    const tmp = document.createElement("canvas")
+    tmp.width = sw
+    tmp.height = sh
+    const tctx = tmp.getContext("2d")!
+    tctx.imageSmoothingEnabled = false
+    tctx.drawImage(srcImg, sx, sy, sw, sh, 0, 0, sw, sh)
+    const imgData = tctx.getImageData(0, 0, sw, sh)
+    const d = imgData.data
+    const tr = parseInt(tintHex.slice(1, 3), 16) / 255
+    const tg = parseInt(tintHex.slice(3, 5), 16) / 255
+    const tb = parseInt(tintHex.slice(5, 7), 16) / 255
+    for (let i = 0; i < d.length; i += 4) {
+      if (d[i + 3] === 0) continue
+      d[i] = Math.round(d[i] * tr)
+      d[i + 1] = Math.round(d[i + 1] * tg)
+      d[i + 2] = Math.round(d[i + 2] * tb)
+    }
+    tctx.putImageData(imgData, 0, 0)
+    ctx.drawImage(tmp, 0, 0, sw, sh, dx, dy, dw, dh)
+  }
+
+  private renderDrawerDisplayCanvas(inst: DrawerDisplayInstance): HTMLCanvasElement {
+    const canvas = document.createElement("canvas")
+    canvas.width = 128
+    canvas.height = 128
+    const ctx = canvas.getContext("2d")!
+    ctx.clearRect(0, 0, 128, 128)
+    ctx.imageSmoothingEnabled = false
+
+    const count = inst.drawerCount <= 1 ? 1 : inst.drawerCount === 2 ? 2 : 4
+    const layout: Array<{ cx: number; cy: number; iconSz: number; fontPx: number; countY: number }> =
+      count === 1
+        ? [{ cx: 64, cy: 52, iconSz: 54, fontPx: 20, countY: 102 }]
+        : count === 2
+        ? [
+            { cx: 64, cy: 26, iconSz: 32, fontPx: 14, countY: 54 },
+            { cx: 64, cy: 88, iconSz: 32, fontPx: 14, countY: 116 },
+          ]
+        : [
+            { cx: 34, cy: 26, iconSz: 30, fontPx: 13, countY: 54 },
+            { cx: 34, cy: 88, iconSz: 30, fontPx: 13, countY: 116 },
+            { cx: 94, cy: 26, iconSz: 30, fontPx: 13, countY: 54 },
+            { cx: 94, cy: 88, iconSz: 30, fontPx: 13, countY: 116 },
+          ]
+
+    const blockAtlas = this.atlas.getCanvas()
+    for (const s of inst.slots) {
+      const box = layout[s.slot] || layout[0]
+      const ix = Math.round(box.cx - box.iconSz / 2)
+      const iy = Math.round(box.cy - box.iconSz / 2)
+      let drewIcon = false
+
+      if (s.isBlock) {
+        const rect = this.atlas.getBlockFacePixelRect(s.id)
+        if (rect) {
+          const tintHex =
+            rect.tint[0] < 0.99 || rect.tint[1] < 0.99 || rect.tint[2] < 0.99
+              ? `#${Math.round(rect.tint[0] * 255).toString(16).padStart(2, "0")}${Math.round(rect.tint[1] * 255).toString(16).padStart(2, "0")}${Math.round(rect.tint[2] * 255).toString(16).padStart(2, "0")}`
+              : s.tint
+          // Draw crisp isometric-style shadowed block tile
+          ctx.fillStyle = "rgba(0,0,0,0.28)"
+          ctx.fillRect(ix + 2, iy + 2, box.iconSz, box.iconSz)
+          this.drawTintedSprite(ctx, blockAtlas, rect.x, rect.y, rect.w, rect.h, ix, iy, box.iconSz, box.iconSz, tintHex)
+          ctx.strokeStyle = "rgba(0,0,0,0.45)"
+          ctx.lineWidth = 1.5
+          ctx.strokeRect(ix, iy, box.iconSz, box.iconSz)
+          drewIcon = true
+        }
+      } else {
+        const coord = this.lookupItemIconCoord(s)
+        if (coord && this.itemAtlasImg) {
+          this.drawTintedSprite(
+            ctx,
+            this.itemAtlasImg,
+            coord[0],
+            coord[1],
+            this.itemAtlasTileSize,
+            this.itemAtlasTileSize,
+            ix,
+            iy,
+            box.iconSz,
+            box.iconSz,
+            s.tint
+          )
+          drewIcon = true
+        }
+      }
+
+      if (!drewIcon) {
+        // Fallback crisp colored badge with short item name so no drawer is ever blank
+        ctx.fillStyle = s.tint || "#475569"
+        ctx.beginPath()
+        ctx.roundRect(ix + 2, iy + 2, box.iconSz - 4, box.iconSz - 4, 6)
+        ctx.fill()
+        ctx.strokeStyle = "rgba(255,255,255,0.45)"
+        ctx.lineWidth = 1.5
+        ctx.stroke()
+        const shortName = (s.name || s.id).replace(/§./g, "").trim().slice(0, 4)
+        ctx.font = `700 ${Math.max(10, Math.floor(box.iconSz * 0.34))}px system-ui, "Microsoft YaHei", sans-serif`
+        ctx.textAlign = "center"
+        ctx.textBaseline = "middle"
+        ctx.fillStyle = "#ffffff"
+        ctx.fillText(shortName, box.cx, box.cy, box.iconSz - 6)
+      }
+
+      // Draw crisp item count badge
+      const cntStr = this.formatDrawerCount(s.count)
+      ctx.font = `700 ${box.fontPx}px Consolas, system-ui, monospace`
+      ctx.textAlign = "center"
+      ctx.textBaseline = "middle"
+      ctx.strokeStyle = "rgba(0, 0, 0, 0.88)"
+      ctx.lineWidth = 3.5
+      ctx.strokeText(cntStr, box.cx, box.countY)
+      ctx.fillStyle = "#f8fafc"
+      ctx.fillText(cntStr, box.cx, box.countY)
+    }
+
+    return canvas
+  }
+
+  private syncDrawerDisplays() {
+    const active = new Map<string, DrawerDisplayInstance>()
+    for (const dec of this.decodedChunks.values()) {
+      for (const inst of dec.drawerDisplays) {
+        active.set(`${inst.x}:${inst.y}:${inst.z}`, inst)
+      }
+    }
+    for (const [k, entry] of this.drawerDisplayEntries.entries()) {
+      if (!active.has(k)) {
+        entry.texture.dispose()
+        this.disposeGroup(entry.group)
+        this.drawerDisplayGroup.remove(entry.group)
+        this.drawerDisplayEntries.delete(k)
+      }
+    }
+    for (const [k, inst] of active.entries()) {
+      const digest = `${inst.facing}:${inst.drawerCount}:${this.itemAtlasLoaded ? 1 : 0}:${inst.slots.map((s) => `${s.slot}:${s.id}:${s.count}:${s.tint || ""}`).join("|")}`
+      const existing = this.drawerDisplayEntries.get(k)
+      if (existing && existing.digest === digest) continue
+      if (existing) {
+        existing.texture.dispose()
+        this.disposeGroup(existing.group)
+        this.drawerDisplayGroup.remove(existing.group)
+        this.drawerDisplayEntries.delete(k)
+      }
+
+      const canvas = this.renderDrawerDisplayCanvas(inst)
+      const texture = new THREE.CanvasTexture(canvas)
+      texture.magFilter = THREE.NearestFilter
+      texture.minFilter = THREE.LinearFilter
+      texture.colorSpace = THREE.SRGBColorSpace
+      const mat = new THREE.MeshBasicMaterial({
+        map: texture,
+        transparent: true,
+        depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -1,
+      })
+      const mesh = new THREE.Mesh(new THREE.PlaneGeometry(0.88, 0.88), mat)
+      const group = new THREE.Group()
+      group.position.set(inst.x + 0.5, inst.y + 0.5, inst.z + 0.5)
+      // Mount flush on front face: ForgeDirection 2=-Z(N), 3=+Z(S), 4=-X(W), 5=+X(E)
+      if (inst.facing === 2) {
+        mesh.position.set(0, 0, -0.506)
+        mesh.rotation.y = Math.PI
+      } else if (inst.facing === 4) {
+        mesh.position.set(-0.506, 0, 0)
+        mesh.rotation.y = -Math.PI / 2
+      } else if (inst.facing === 5) {
+        mesh.position.set(0.506, 0, 0)
+        mesh.rotation.y = Math.PI / 2
+      } else {
+        mesh.position.set(0, 0, 0.506)
+      }
+      group.add(mesh)
+      this.drawerDisplayGroup.add(group)
+      this.drawerDisplayEntries.set(k, { group, texture, digest })
+    }
   }
 
   private syncSigns() {
@@ -749,7 +1079,7 @@ export class World3DEngine {
     for (const [k, inst] of active.entries()) {
       const spec = MODEL_SPEC[inst.model]
       if (!spec) continue
-      const digest = `${inst.model}:${inst.meta}:${inst.facing}:${inst.rotX ?? 0}:${inst.rotY ?? 0}:${(inst.signLines || []).join("|")}`
+      const digest = `${inst.model}:${inst.meta}:${inst.facing}:${inst.rotX ?? 0}:${inst.rotY ?? 0}:${(inst.signLines || []).join("|")}:${(inst.signStates || []).join(",")}`
       const existing = this.customModelEntries.get(k)
       if (existing && existing.digest === digest) continue
       if (existing) {
@@ -809,14 +1139,14 @@ export class World3DEngine {
         if (inst.model === "clipboard") {
           clone.position.x = -0.5
           if (inst.signLines && inst.signLines.length > 0) {
-            const canvas = this.renderSignLinesToCanvas(inst.signLines, true)
+            const canvas = this.renderSignLinesToCanvas(inst.signLines, true, inst.signStates)
             const tex = new THREE.CanvasTexture(canvas)
             tex.colorSpace = THREE.SRGBColorSpace
             const tMesh = new THREE.Mesh(
-              new THREE.PlaneGeometry(0.56, 0.7),
+              new THREE.PlaneGeometry(0.52, 0.66),
               new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false })
             )
-            tMesh.position.set(-0.432, 0.48, 0)
+            tMesh.position.set(-0.431, 0.45, 0)
             tMesh.rotation.y = Math.PI / 2
             group.add(tMesh)
           }
@@ -1568,12 +1898,13 @@ export class World3DEngine {
       }
     }
 
-    // 2b. Sync Live OpenComputers Multi-Block Screens, Forestry RenderMachine, Trophies, Signs & Magic/Biblio Models
+    // 2b. Sync Live OpenComputers Multi-Block Screens, Forestry RenderMachine, Trophies, Signs, Drawers & Magic/Biblio Models
     this.syncOcScreens(selectedDim, machines)
     this.syncForestryMachines()
     this.syncTrophies()
     this.syncSigns()
     this.syncCustomModels()
+    this.syncDrawerDisplays()
 
     // 3. Sync Online Players
     const activePlayers = new Set<string>()
@@ -2103,6 +2434,10 @@ export class World3DEngine {
     for (const entry of this.trophyEntries.values()) this.disposeGroup(entry.group)
     for (const entry of this.customModelEntries.values()) this.disposeGroup(entry.group)
     for (const entry of this.signTextEntries.values()) {
+      entry.texture.dispose()
+      this.disposeGroup(entry.group)
+    }
+    for (const entry of this.drawerDisplayEntries.values()) {
       entry.texture.dispose()
       this.disposeGroup(entry.group)
     }

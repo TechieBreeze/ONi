@@ -983,11 +983,27 @@ function buildModdedBlockRules(texIndex, existingRules, extraBlockIds) {
   const tcGwTop = pick(["thaumcraft"], [/^greatwoodtop$/i]) || tcGwSide
   const tcSwSide = pick(["thaumcraft"], [/^silverwoodside$/i])
   const tcSwTop = pick(["thaumcraft"], [/^silverwoodtop$/i]) || tcSwSide
+  const tcSwKnotSide = pick(["thaumcraft"], [/^silverwoodknotside$/i]) || tcSwSide
+  const tcSwKnotTop = pick(["thaumcraft"], [/^silverwoodknottop$/i]) || tcSwTop
   if (tcGwLeaf) blocks["Thaumcraft:blockMagicalLeaves:0"] = { all: tcGwLeaf, cutout: true }
   if (tcSwLeaf) blocks["Thaumcraft:blockMagicalLeaves:1"] = { all: tcSwLeaf, cutout: true }
   if (tcGwLeaf) blocks["Thaumcraft:blockMagicalLeaves"] = { all: tcGwLeaf, cutout: true }
-  if (tcGwSide) blocks["Thaumcraft:blockMagicalLog:0"] = { top: tcGwTop, bottom: tcGwTop, side: tcGwSide }
-  if (tcSwSide) blocks["Thaumcraft:blockMagicalLog:1"] = { top: tcSwTop, bottom: tcSwTop, side: tcSwSide }
+  // Thaumcraft:blockMagicalLog meta 0..15:
+  // (meta & 3): 0 = Greatwood, 1 = Silverwood, 2 = Silverwood Node Knot
+  // (meta & 12): 0 = Y-vertical, 4 = X-horizontal, 8 = Z-horizontal, 12 = all-bark
+  const tcLogTypes = [
+    { top: tcGwTop, side: tcGwSide },
+    { top: tcSwTop, side: tcSwSide },
+    { top: tcSwKnotTop, side: tcSwKnotSide },
+  ]
+  for (let species = 0; species < tcLogTypes.length; species++) {
+    const t = tcLogTypes[species]
+    if (!t.side) continue
+    blocks[`Thaumcraft:blockMagicalLog:${species}`] = { top: t.top, bottom: t.top, side: t.side }
+    blocks[`Thaumcraft:blockMagicalLog:${species | 4}`] = { top: t.side, bottom: t.side, north: t.side, south: t.side, east: t.top, west: t.top }
+    blocks[`Thaumcraft:blockMagicalLog:${species | 8}`] = { top: t.side, bottom: t.side, north: t.top, south: t.top, east: t.side, west: t.side }
+    blocks[`Thaumcraft:blockMagicalLog:${species | 12}`] = { all: t.side }
+  }
   if (tcGwSide) blocks["Thaumcraft:blockMagicalLog"] = { top: tcGwTop, bottom: tcGwTop, side: tcGwSide }
   const tcCandle = pick(["thaumcraft"], [/^candle$/i])
   if (tcCandle) blocks["Thaumcraft:blockCandle"] = { all: tcCandle, emissive: true }

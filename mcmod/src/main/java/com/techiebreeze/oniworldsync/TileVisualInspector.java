@@ -10,6 +10,9 @@ import java.util.Map;
 import java.util.Set;
 
 import net.minecraft.block.Block;
+import net.minecraft.init.Blocks;
+import net.minecraft.item.Item;
+import net.minecraft.item.ItemStack;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.tileentity.TileEntitySign;
 import net.minecraftforge.common.util.ForgeDirection;
@@ -111,6 +114,17 @@ public class TileVisualInspector {
     // StorageDrawers reflection
     private static Class<?> storageDrawersClass;
     private static Method drawersGetDirection;
+    private static Method drawersGetDrawerCount;
+    private static Method drawersGetDrawer;
+    private static Method drawersIsShrouded;
+    private static Method drawersGetEffSide;
+    private static Method drawersGetEffFront;
+    private static Method drawerGetProto;
+    private static Method drawerGetCount;
+    // GT5u MetaGeneratedItem reflection (for drawer item icon + material tint)
+    private static Class<?> gtMetaGenItemClass;
+    private static Field gtMetaGenPrefixList;
+    private static Object[] gtGeneratedMaterials;
 
     // IronChest reflection
     private static Class<?> ironChestClass;
@@ -299,6 +313,23 @@ public class TileVisualInspector {
         try {
             storageDrawersClass = Class.forName("com.jaquadro.minecraft.storagedrawers.block.tile.TileEntityDrawers");
             drawersGetDirection = findMethod(storageDrawersClass, "getDirection");
+            drawersGetDrawerCount = findMethod(storageDrawersClass, "getDrawerCount");
+            drawersGetDrawer = storageDrawersClass.getMethod("getDrawer", int.class);
+            drawersIsShrouded = findMethod(storageDrawersClass, "isShrouded");
+            drawersGetEffSide = findMethod(storageDrawersClass, "getEffectiveMaterialSide");
+            drawersGetEffFront = findMethod(storageDrawersClass, "getEffectiveMaterialFront");
+            Class<?> iDrawer = Class.forName("com.jaquadro.minecraft.storagedrawers.api.storage.IDrawer");
+            drawerGetProto = findMethod(iDrawer, "getStoredItemPrototype");
+            drawerGetCount = findMethod(iDrawer, "getStoredItemCount");
+        } catch (Throwable ignored) {}
+
+        try {
+            gtMetaGenItemClass = Class.forName("gregtech.api.items.MetaGeneratedItem");
+            gtMetaGenPrefixList = findDeclaredField(gtMetaGenItemClass, "mGeneratedPrefixList");
+            Class<?> gtApi = Class.forName("gregtech.api.GregTechAPI");
+            Field fMats = gtApi.getField("sGeneratedMaterials");
+            Object arr = fMats.get(null);
+            if (arr instanceof Object[]) gtGeneratedMaterials = (Object[]) arr;
         } catch (Throwable ignored) {}
 
         try {
@@ -1033,22 +1064,133 @@ public class TileVisualInspector {
         }
     }
 
+    private static String blockSpecFromStack(ItemStack stack) {
+        if (stack == null || stack.getItem() == null) return null;
+        try {
+            Block blk = Block.getBlockFromItem(stack.getItem());
+            if (blk == null || blk == Blocks.air) return null;
+            String reg = Block.blockRegistry.getNameForObject(blk);
+            if (reg == null || reg.isEmpty()) return null;
+            return "b:" + reg + ":" + stack.getItemDamage();
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
     private static JsonObject inspectStorageDrawer(TileEntity te, int localIdx) {
         try {
             int dir = drawersGetDirection != null ? ((Number) drawersGetDirection.invoke(te)).intValue() : 3;
             if (dir < 2 || dir > 5) dir = 3;
+            int drawerCount = 1;
+            if (drawersGetDrawerCount != null) {
+                Object c = drawersGetDrawerCount.invoke(te);
+                if (c instanceof Number) drawerCount = Math.max(1, Math.min(4, ((Number) c).intValue()));
+            }
+            boolean shrouded = false;
+            if (drawersIsShrouded != null) {
+                shrouded = Boolean.TRUE.equals(drawersIsShrouded.invoke(te));
+            }
+
+            String sideTex = "i:storagedrawers:drawers_oak_side";
+            String frontTex = drawerCount == 4
+                ? "i:storagedrawers:drawers_oak_front_4"
+                : drawerCount == 2
+                    ? "i:storagedrawers:drawers_oak_front_2"
+                    : "i:storagedrawers:drawers_oak_front_1";
+
+            try {
+                if (drawersGetEffSide != null) {
+                    String customSide = blockSpecFromStack((ItemStack) drawersGetEffSide.invoke(te));
+                    if (customSide != null) sideTex = customSide;
+                }
+                if (drawersGetEffFront != null) {
+                    String customFront = blockSpecFromStack((ItemStack) drawersGetEffFront.invoke(te));
+                    if (customFront != null) frontTex = customFront;
+                }
+            } catch (Throwable ignored) {}
+
             JsonArray sides = new JsonArray();
             for (int s = 0; s < 6; s++) {
                 JsonArray arr = new JsonArray();
-                arr.add(new JsonPrimitive(
-                    s == dir ? "i:storagedrawers:drawers_oak_front_1" : "i:storagedrawers:drawers_oak_side"
-                ));
+                arr.add(new JsonPrimitive(s == dir ? frontTex : sideTex));
                 sides.add(arr);
             }
+
             JsonObject obj = new JsonObject();
             obj.addProperty("idx", localIdx);
             obj.addProperty("type", "te_faces");
+            obj.addProperty("facing", dir);
+            obj.addProperty("drawerCount", drawerCount);
             obj.add("sides", sides);
+
+            if (!shrouded && drawersGetDrawer != null && drawerGetProto != null && drawerGetCount != null) {
+                JsonArray slots = new JsonArray();
+                for (int i = 0; i < drawerCount; i++) {
+                    Object drawer = drawersGetDrawer.invoke(te, i);
+                    if (drawer == null) continue;
+                    ItemStack proto = (ItemStack) drawerGetProto.invoke(drawer);
+                    if (proto == null || proto.getItem() == null) continue;
+                    int cnt = ((Number) drawerGetCount.invoke(drawer)).intValue();
+                    Item item = proto.getItem();
+                    int dmg = proto.getItemDamage();
+                    String reg = Item.itemRegistry.getNameForObject(item);
+                    if (reg == null) reg = "minecraft:stone";
+                    String disp = reg;
+                    try {
+                        String dn = proto.getDisplayName();
+                        if (dn != null && !dn.isEmpty()) disp = dn;
+                    } catch (Throwable ignored) {}
+
+                    JsonObject slotObj = new JsonObject();
+                    slotObj.addProperty("slot", i);
+                    slotObj.addProperty("id", reg + ":" + dmg);
+                    slotObj.addProperty("name", disp);
+                    slotObj.addProperty("count", cnt);
+
+                    Block blk = Block.getBlockFromItem(item);
+                    if (blk != null && blk != Blocks.air) {
+                        slotObj.addProperty("isBlock", true);
+                    } else if (gtMetaGenItemClass != null && gtMetaGenItemClass.isInstance(item)) {
+                        if (dmg < 32000) {
+                            String prefix = "ingot";
+                            try {
+                                if (gtMetaGenPrefixList != null) {
+                                    Object[] pArr = (Object[]) gtMetaGenPrefixList.get(item);
+                                    int pIdx = dmg / 1000;
+                                    if (pArr != null && pIdx >= 0 && pIdx < pArr.length && pArr[pIdx] != null) {
+                                        prefix = pArr[pIdx].toString().toLowerCase();
+                                    }
+                                }
+                            } catch (Throwable ignored) {}
+                            slotObj.addProperty("icon", "gregtech:materialicons/metallic/" + prefix);
+                            try {
+                                int mIdx = dmg % 1000;
+                                if (gtGeneratedMaterials != null && mIdx >= 0 && mIdx < gtGeneratedMaterials.length && gtGeneratedMaterials[mIdx] != null) {
+                                    Field fRgba = gtGeneratedMaterials[mIdx].getClass().getField("mRGBa");
+                                    short[] rgba = (short[]) fRgba.get(gtGeneratedMaterials[mIdx]);
+                                    if (rgba != null && rgba.length >= 3) {
+                                        slotObj.addProperty("tint", String.format("#%02x%02x%02x",
+                                            Math.max(0, Math.min(255, rgba[0])),
+                                            Math.max(0, Math.min(255, rgba[1])),
+                                            Math.max(0, Math.min(255, rgba[2]))));
+                                    }
+                                }
+                            } catch (Throwable ignored) {}
+                        } else {
+                            int colon = reg.indexOf(':');
+                            String sub = colon >= 0 ? reg.substring(colon + 1).toLowerCase() : reg.toLowerCase();
+                            slotObj.addProperty("icon", "gregtech:" + sub + "/" + (dmg - 32000));
+                        }
+                    } else {
+                        String iconKey = reg.toLowerCase();
+                        slotObj.addProperty("icon", iconKey);
+                    }
+                    slots.add(slotObj);
+                }
+                if (slots.size() > 0) {
+                    obj.add("drawerSlots", slots);
+                }
+            }
             return obj;
         } catch (Throwable ignored) {
             return null;
@@ -1338,25 +1480,42 @@ public class TileVisualInspector {
             } catch (Throwable ignored) {}
 
             JsonArray lines = new JsonArray();
+            JsonArray states = new JsonArray();
             boolean anyText = false;
             try {
+                String title = "";
                 Field fTitle = findDeclaredField(te.getClass(), "titletext");
                 if (fTitle != null) {
                     Object t = fTitle.get(te);
-                    if (t instanceof String && !((String) t).trim().isEmpty()) {
-                        lines.add(new JsonPrimitive((String) t));
-                        anyText = true;
-                    }
+                    if (t instanceof String) title = (String) t;
                 }
+                lines.add(new JsonPrimitive(title));
+                if (!title.trim().isEmpty()) anyText = true;
+
+                String[] btnTexts = new String[9];
+                int[] btnStates = new int[9];
+                int lastActive = -1;
                 for (int i = 0; i < 9; i++) {
+                    btnTexts[i] = "";
+                    btnStates[i] = 0;
                     Field fb = findDeclaredField(te.getClass(), "button" + i + "text");
                     if (fb != null) {
                         Object t = fb.get(te);
-                        if (t instanceof String && !((String) t).trim().isEmpty()) {
-                            lines.add(new JsonPrimitive((String) t));
-                            anyText = true;
-                        }
+                        if (t instanceof String) btnTexts[i] = (String) t;
                     }
+                    Field fs = findDeclaredField(te.getClass(), "button" + i + "state");
+                    if (fs != null) {
+                        Object st = fs.get(te);
+                        if (st instanceof Number) btnStates[i] = ((Number) st).intValue();
+                    }
+                    if (!btnTexts[i].trim().isEmpty() || btnStates[i] != 0) {
+                        lastActive = i;
+                        anyText = true;
+                    }
+                }
+                for (int i = 0; i <= lastActive; i++) {
+                    lines.add(new JsonPrimitive(btnTexts[i]));
+                    states.add(new JsonPrimitive(btnStates[i]));
                 }
             } catch (Throwable ignored) {}
 
@@ -1365,7 +1524,10 @@ public class TileVisualInspector {
             obj.addProperty("type", "te_faces");
             obj.addProperty("model", "clipboard");
             obj.addProperty("facing", angle & 3);
-            if (anyText) obj.add("signLines", lines);
+            if (anyText) {
+                obj.add("signLines", lines);
+                obj.add("signStates", states);
+            }
             return obj;
         } catch (Throwable ignored) {
             return null;

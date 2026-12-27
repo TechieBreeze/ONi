@@ -249,6 +249,37 @@ export function registerWorldHttpRoutes(app: express.Express, config: Config): v
         res.sendFile(mapPath)
     })
 
+    app.get("/api/world/item-atlas.png", (_req, res) => {
+        const pngPath = path.join(resolveWorldDataDir(), "item-atlas.png")
+        if (!fs.existsSync(pngPath)) {
+            res.status(404).end()
+            return
+        }
+        res.setHeader("Cache-Control", "public, max-age=300")
+        res.type("image/png")
+        res.sendFile(pngPath)
+    })
+
+    app.get("/api/world/item-atlas-map.json", (req, res) => {
+        const mapPath = path.join(resolveWorldDataDir(), "item-atlas-map.json")
+        if (!fs.existsSync(mapPath)) {
+            res.status(404).json({ ok: false, available: false })
+            return
+        }
+        res.setHeader("Cache-Control", "public, max-age=300")
+        const ae = String(req.headers["accept-encoding"] || "")
+        if (ae.includes("gzip")) {
+            const gz = zlib.gzipSync(fs.readFileSync(mapPath), { level: 6 })
+            res.setHeader("Content-Encoding", "gzip")
+            res.setHeader("Vary", "Accept-Encoding")
+            res.setHeader("Content-Type", "application/json; charset=utf-8")
+            res.send(gz)
+            return
+        }
+        res.type("application/json")
+        res.sendFile(mapPath)
+    })
+
     // 5. Serve real extracted 3D models (.obj) and model textures (.png) from backend/data/world/models/
     app.get("/api/world/models/:file", (req, res) => {
         const raw = String(req.params.file || "")

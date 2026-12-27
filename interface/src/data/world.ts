@@ -33,6 +33,23 @@ export interface WorldOcScreen {
     colors?: number[][]
 }
 
+export interface WorldDrawerSlot {
+    /** Slot index (0 for 1x1, 0..1 for 1x2, 0..3 for 2x2) */
+    slot: number
+    /** Registry ID + meta (e.g. "minecraft:cobblestone:0" or "gregtech:gt.metaitem.01:11035") */
+    id: string
+    /** Display name fallback */
+    name: string
+    /** Stored item count */
+    count: number
+    /** True when item is an ItemBlock (render directly from block atlas.png) */
+    isBlock?: boolean
+    /** Optional item-atlas icon key (e.g. "gregtech:materialicons/metallic/ingot" or "minecraft:diamond") */
+    icon?: string
+    /** Optional RGB hex tint (e.g. GregTech material mRGBa "#d4af37") */
+    tint?: string
+}
+
 export interface WorldTileVisual {
     /** Local subchunk voxel index: y*256 + z*16 + x (0..4095) */
     idx: number
@@ -68,8 +85,14 @@ export interface WorldTileVisual {
     forestryKind?: string
     /** Sign / Clipboard text lines (4 lines for vanilla & Et Futurum signs) */
     signLines?: string[]
+    /** Clipboard checkbox states (0=empty, 1=checked green, 2=crossed red) */
+    signStates?: number[]
     /** True if this sign is wall-mounted rather than standing on a post */
     signWall?: boolean
+    /** StorageDrawers stored item slots (1..4) for front-face item icon + count display */
+    drawerSlots?: WorldDrawerSlot[]
+    /** Total drawer slot count (1, 2, or 4) */
+    drawerCount?: number
     /** Continuous yaw/pitch in degrees (e.g. Botania Mana Spreader) */
     rotX?: number
     rotY?: number
