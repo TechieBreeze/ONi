@@ -745,40 +745,73 @@ export class World3DEngine {
     return String(n)
   }
 
-  private lookupItemIconCoord(slot: worldModel.WorldDrawerSlot): [number, number] | null {
+  private lookupItemIconCoord(slot: worldModel.WorldDrawerSlot): { coord: [number, number]; tintOverride?: string } | null {
     if (!this.itemAtlasLoaded) return null
     const tiles = this.itemAtlasTiles
-    const tryKey = (k: string) => tiles[k] || null
+    const hit = (k: string, tintOverride?: string) => (tiles[k] ? { coord: tiles[k], tintOverride } : null)
+
+    const idLow = (slot.id || "").toLowerCase()
+    const parts = idLow.split(":")
+    const dmg = parts.length >= 3 ? Number(parts[2]) || 0 : 0
+
+    // 1. Exact GregTech 5u MetaGeneratedItem prefix resolution by damage / 1000
+    if (idLow.startsWith("gregtech:gt.metaitem.01:") && dmg < 32000) {
+      const pIdx = Math.floor(dmg / 1000)
+      const gt01Map: Record<number, string> = {
+        0: "dusttiny", 1: "dustsmall", 2: "dust", 3: "dustimpure", 4: "dustpure",
+        5: "dustimpure", 6: "dustpure", 7: "dustpure", 8: "gem", 9: "nugget",
+        11: "ingot", 12: "ingot", 17: "plate", 18: "plate", 19: "plate",
+        23: "ingot", 27: "nugget", 28: "nugget", 29: "nugget", 30: "cell",
+      }
+      const pref = gt01Map[pIdx] || "dust"
+      const h = hit(`gregtech:materialicons/metallic/${pref}`) || hit(`gregtech:materialicons/dull/${pref}`)
+      if (h) return h
+    }
+    if (idLow.startsWith("gregtech:gt.metaitem.03:") && dmg < 32000) {
+      const h = hit("gregtech:materialicons/metallic/dustimpure") || hit("gregtech:materialicons/metallic/dust")
+      if (h) return h
+    }
+
+    // 2. High-frequency GTNH mod items whose icon path differs from registry name
+    if (idLow.startsWith("forestry:beedronege:")) return hit("forestry:analyzer/drone")
+    if (idLow.startsWith("forestry:beeprincessge:")) return hit("forestry:analyzer/princess")
+    if (idLow.startsWith("forestry:beequeenge:")) return hit("forestry:analyzer/queen")
+    if (idLow.startsWith("forestry:beecombs:")) return hit("forestry:beecombs.0", "#e6b84c")
+    if (idLow.startsWith("forestry:pollen:")) return hit("forestry:pollen.0", "#facc15")
+    if (idLow.startsWith("thaumcraft:itemshard:")) {
+      const shardColors = ["#ffff7e", "#ff5a01", "#00a0ff", "#00c000", "#eeccff", "#555577", "#cc88ff"]
+      if (dmg === 6) return hit("thaumcraft:shard_balanced")
+      return hit("thaumcraft:shard", shardColors[dmg] || "#cc88ff")
+    }
+    if (idLow.startsWith("thaumcraft:itemzombiebrain:")) return hit("thaumcraft:brain")
+    if (idLow.startsWith("thaumcraft:itemresource:6")) return hit("thaumcraft:amber")
+    if (idLow.startsWith("ic2:itemcellempty:")) return hit("gregtech:materialicons/metallic/cell")
+    if (idLow.startsWith("natura:barleyfood:3")) return hit("natura:cotton_plant")
+    if (idLow.startsWith("minecraft:skull:")) {
+      const sk = ["skeleton", "wither", "zombie", "steve", "creeper"][dmg] || "zombie"
+      return hit(`minecraft:skull_${sk}`)
+    }
+
     const icon = (slot.icon || "").toLowerCase()
     if (icon) {
-      const exact = tryKey(icon)
+      const exact = hit(icon)
       if (exact) return exact
-      // Try GregTech prefix fallbacks (dull / gem_vertical / dust / ingot)
       if (icon.startsWith("gregtech:materialicons/metallic/")) {
         const pref = icon.slice("gregtech:materialicons/metallic/".length)
-        const c1 = tryKey(`gregtech:materialicons/dull/${pref}`) || tryKey(`gregtech:materialicons/gem_vertical/${pref}`)
+        const c1 = hit(`gregtech:materialicons/dull/${pref}`) || hit(`gregtech:materialicons/gem_vertical/${pref}`)
         if (c1) return c1
-        if (pref.includes("dust")) return tryKey("gregtech:materialicons/metallic/dust")
-        if (pref.includes("ingot")) return tryKey("gregtech:materialicons/metallic/ingot")
-        if (pref.includes("plate")) return tryKey("gregtech:materialicons/metallic/plate")
-        if (pref.includes("gem")) return tryKey("gregtech:materialicons/metallic/gem")
-        if (pref.includes("crushed")) return tryKey("gregtech:materialicons/metallic/crushed")
-        if (pref.includes("wire") || pref.includes("cable")) return tryKey("gregtech:materialicons/metallic/wirefine")
-        if (pref.includes("pipe")) return tryKey("gregtech:materialicons/metallic/pipemedium")
-        if (pref.includes("cell")) return tryKey("gregtech:materialicons/metallic/cell")
+        if (pref.includes("dust")) return hit("gregtech:materialicons/metallic/dust")
+        if (pref.includes("ingot")) return hit("gregtech:materialicons/metallic/ingot")
+        if (pref.includes("plate")) return hit("gregtech:materialicons/metallic/plate")
+        if (pref.includes("gem")) return hit("gregtech:materialicons/metallic/gem")
+        if (pref.includes("cell")) return hit("gregtech:materialicons/metallic/cell")
       }
-      // Common vanilla/mod name mappings (e.g. minecraft:redstone -> minecraft:redstone_dust, item.foo -> foo)
       const [dom, rawPath] = icon.split(":")
       if (dom && rawPath) {
         const cleaned = rawPath.replace(/^item\./, "").replace(/^tile\./, "")
-        const cands = [
-          `${dom}:${cleaned}`,
-          `${dom}:${cleaned}_dust`,
-          `${dom}:${cleaned}_ingot`,
-          `${dom}:${cleaned}_gem`,
-        ]
-        for (const c of cands) {
-          if (tiles[c]) return tiles[c]
+        for (const c of [`${dom}:${cleaned}`, `${dom}:${cleaned}_dust`, `${dom}:${cleaned}_ingot`, `${dom}:${cleaned}_gem`]) {
+          const h = hit(c)
+          if (h) return h
         }
       }
     }
@@ -872,20 +905,20 @@ export class World3DEngine {
           drewIcon = true
         }
       } else {
-        const coord = this.lookupItemIconCoord(s)
-        if (coord && this.itemAtlasImg) {
+        const found = this.lookupItemIconCoord(s)
+        if (found && this.itemAtlasImg) {
           this.drawTintedSprite(
             ctx,
             this.itemAtlasImg,
-            coord[0],
-            coord[1],
+            found.coord[0],
+            found.coord[1],
             this.itemAtlasTileSize,
             this.itemAtlasTileSize,
             ix,
             iy,
             box.iconSz,
             box.iconSz,
-            s.tint
+            s.tint || found.tintOverride
           )
           drewIcon = true
         }
