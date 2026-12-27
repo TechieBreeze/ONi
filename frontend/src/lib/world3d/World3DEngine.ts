@@ -658,66 +658,75 @@ export class World3DEngine {
   private renderSignLinesToCanvas(lines: string[], isClipboard = false, states?: number[]): HTMLCanvasElement {
     const canvas = document.createElement("canvas")
     canvas.width = isClipboard ? 256 : 512
-    canvas.height = isClipboard ? 320 : 256
+    canvas.height = isClipboard ? 306 : 256
     const ctx = canvas.getContext("2d")!
     ctx.clearRect(0, 0, canvas.width, canvas.height)
     ctx.fillStyle = "#18120c"
     ctx.textBaseline = "middle"
     if (isClipboard) {
-      // Row 0 = title (centered near top of paper), Rows 1..9 = checklist items with checkbox states (0=empty, 1=check, 2=X)
+      // Exact BiblioCraft clipboard.obj paper face mapping:
+      // Paper spans y in [0.1143, 0.8457] (H=0.7314), z in [-0.3061, +0.3061] (W=0.6122).
+      // Canvas (0..256, 0..306) maps linearly onto this exact paper quad:
+      //   px(z) = ((0.3061 - z) / 0.6122) * 256
+      //   py(y) = ((0.8457 - y) / 0.7314) * 306
+      // Exact TileEntityClipboardRenderer constants:
+      //   titletext:   y = 0.825 (above top rule line)
+      //   button{i}:   y = 0.760 - i * 0.0658, z = 0.222 (px = 35.2)
+      //   checkbox{i}: y in [0.7124, 0.7865] - i * 0.0658, z in [0.2237, 0.2978] (px in [3.5, 34.5])
+      // Note: clipboard.png ALREADY paints the 9 gray checkbox squares & horizontal ruled lines!
+      const pxOfZ = (z: number) => ((0.3061 - z) / 0.6122) * canvas.width
+      const pyOfY = (y: number) => ((0.8457 - y) / 0.7314) * canvas.height
+
       const title = (lines[0] || "").replace(/§./g, "").trim()
       if (title) {
         ctx.textAlign = "center"
-        ctx.font = `700 18px system-ui, "Microsoft YaHei", "PingFang SC", sans-serif`
+        ctx.font = `700 17px system-ui, "Microsoft YaHei", "PingFang SC", sans-serif`
         ctx.fillStyle = "#1a1410"
-        ctx.fillText(title.slice(0, 18), canvas.width / 2, 34, canvas.width - 36)
-        ctx.strokeStyle = "rgba(30, 22, 16, 0.35)"
-        ctx.lineWidth = 1.5
-        ctx.beginPath()
-        ctx.moveTo(24, 48)
-        ctx.lineTo(canvas.width - 24, 48)
-        ctx.stroke()
+        ctx.fillText(title.slice(0, 18), canvas.width * 0.52, pyOfY(0.812), canvas.width - 42)
       }
+
       ctx.textAlign = "left"
       ctx.font = `600 13px system-ui, "Microsoft YaHei", "PingFang SC", sans-serif`
-      const startY = 66
-      const rowH = 26
+      const textX = pxOfZ(0.214) // just right of the real paper checkbox
+      const boxL = pxOfZ(0.292)
+      const boxR = pxOfZ(0.230)
       const maxItems = Math.min(9, Math.max(0, lines.length - 1))
       for (let i = 0; i < maxItems; i++) {
         const txt = (lines[i + 1] || "").replace(/§./g, "").trim()
         const st = states && i < states.length ? states[i] : 0
         if (!txt && st === 0) continue
-        const cy = startY + i * rowH
-        // Draw crisp checkbox square at x=22..36
-        const bx = 22
-        const by = cy - 7
-        const bs = 14
-        ctx.strokeStyle = "#332a22"
-        ctx.lineWidth = 1.6
-        ctx.strokeRect(bx, by, bs, bs)
+
+        const rowY = 0.7495 - i * 0.0658
+        const boxTop = pyOfY(0.779 - i * 0.0658)
+        const boxBot = pyOfY(0.720 - i * 0.0658)
+        const cy = pyOfY(rowY)
+
         if (st === 1) {
-          // Green checkmark
+          // Green checkmark centered inside the REAL paper checkbox!
           ctx.strokeStyle = "#15803d"
-          ctx.lineWidth = 2.6
+          ctx.lineWidth = 3.2
+          ctx.lineCap = "round"
+          ctx.lineJoin = "round"
           ctx.beginPath()
-          ctx.moveTo(bx + 2.5, by + 7.5)
-          ctx.lineTo(bx + 6, by + 11)
-          ctx.lineTo(bx + 12.5, by + 2.5)
+          ctx.moveTo(boxL + 3, (boxTop + boxBot) * 0.52)
+          ctx.lineTo(boxL + (boxR - boxL) * 0.4, boxBot - 3)
+          ctx.lineTo(boxR - 2, boxTop + 3)
           ctx.stroke()
         } else if (st === 2) {
-          // Red cross
+          // Red X centered inside the REAL paper checkbox!
           ctx.strokeStyle = "#dc2626"
-          ctx.lineWidth = 2.4
+          ctx.lineWidth = 2.8
+          ctx.lineCap = "round"
           ctx.beginPath()
-          ctx.moveTo(bx + 2.5, by + 2.5)
-          ctx.lineTo(bx + 11.5, by + 11.5)
-          ctx.moveTo(bx + 11.5, by + 2.5)
-          ctx.lineTo(bx + 2.5, by + 11.5)
+          ctx.moveTo(boxL + 4, boxTop + 4)
+          ctx.lineTo(boxR - 4, boxBot - 4)
+          ctx.moveTo(boxR - 4, boxTop + 4)
+          ctx.lineTo(boxL + 4, boxBot - 4)
           ctx.stroke()
         }
         if (txt) {
-          ctx.fillStyle = st === 1 ? "#3f4f3f" : "#1c1612"
-          ctx.fillText(txt.slice(0, 20), 43, cy, canvas.width - 58)
+          ctx.fillStyle = st === 1 ? "#3a4d3a" : "#1c1612"
+          ctx.fillText(txt.slice(0, 20), textX, cy + 1, canvas.width - textX - 14)
         }
       }
     } else {
@@ -882,6 +891,38 @@ export class World3DEngine {
           ]
 
     const blockAtlas = this.atlas.getCanvas()
+    // For framed custom drawers (e.g. White Concrete framed drawers), render REAL StorageDrawers shading_trim overlay
+    // so the drawer border, recessed cavity shadow, and 1x2 / 2x2 dividers always remain crisp & unmistakable!
+    if (inst.isCustomFrame) {
+      const trimKey =
+        count === 4
+          ? "storagedrawers:overlay/shading_trim_4"
+          : count === 2
+          ? "storagedrawers:overlay/shading_trim_2"
+          : "storagedrawers:overlay/shading_trim_1"
+      const trimRect = this.atlas.getTilePixelRect(trimKey)
+      if (trimRect) {
+        ctx.drawImage(blockAtlas, trimRect.x, trimRect.y, trimRect.w, trimRect.h, 0, 0, 128, 128)
+      } else {
+        // Fallback crisp recessed frame + dividers
+        ctx.strokeStyle = "rgba(15, 23, 42, 0.55)"
+        ctx.lineWidth = 6
+        ctx.strokeRect(8, 8, 112, 112)
+        if (count >= 2) {
+          ctx.beginPath()
+          ctx.moveTo(8, 64)
+          ctx.lineTo(120, 64)
+          ctx.stroke()
+        }
+        if (count === 4) {
+          ctx.beginPath()
+          ctx.moveTo(64, 8)
+          ctx.lineTo(64, 120)
+          ctx.stroke()
+        }
+      }
+    }
+
     for (const s of inst.slots) {
       const box = layout[s.slot] || layout[0]
       const ix = Math.round(box.cx - box.iconSz / 2)
@@ -972,7 +1013,7 @@ export class World3DEngine {
       }
     }
     for (const [k, inst] of active.entries()) {
-      const digest = `${inst.facing}:${inst.drawerCount}:${this.itemAtlasLoaded ? 1 : 0}:${inst.slots.map((s) => `${s.slot}:${s.id}:${s.count}:${s.tint || ""}`).join("|")}`
+      const digest = `${inst.facing}:${inst.drawerCount}:${inst.isCustomFrame ? 1 : 0}:${this.itemAtlasLoaded ? 1 : 0}:${inst.slots.map((s) => `${s.slot}:${s.id}:${s.count}:${s.tint || ""}`).join("|")}`
       const existing = this.drawerDisplayEntries.get(k)
       if (existing && existing.digest === digest) continue
       if (existing) {
@@ -994,7 +1035,7 @@ export class World3DEngine {
         polygonOffset: true,
         polygonOffsetFactor: -1,
       })
-      const mesh = new THREE.Mesh(new THREE.PlaneGeometry(0.88, 0.88), mat)
+      const mesh = new THREE.Mesh(new THREE.PlaneGeometry(inst.isCustomFrame ? 1.0 : 0.88, inst.isCustomFrame ? 1.0 : 0.88), mat)
       const group = new THREE.Group()
       group.position.set(inst.x + 0.5, inst.y + 0.5, inst.z + 0.5)
       // Mount flush on front face: ForgeDirection 2=-Z(N), 3=+Z(S), 4=-X(W), 5=+X(E)
@@ -1176,10 +1217,10 @@ export class World3DEngine {
             const tex = new THREE.CanvasTexture(canvas)
             tex.colorSpace = THREE.SRGBColorSpace
             const tMesh = new THREE.Mesh(
-              new THREE.PlaneGeometry(0.52, 0.66),
-              new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false })
+              new THREE.PlaneGeometry(0.6122, 0.7314),
+              new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1 })
             )
-            tMesh.position.set(-0.431, 0.45, 0)
+            tMesh.position.set(-0.4625, 0.48, 0)
             tMesh.rotation.y = Math.PI / 2
             group.add(tMesh)
           }

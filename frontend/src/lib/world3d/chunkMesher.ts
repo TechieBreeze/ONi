@@ -133,6 +133,7 @@ export interface DrawerDisplayInstance {
   z: number
   facing: number
   drawerCount: number
+  isCustomFrame: boolean
   slots: worldModel.WorldDrawerSlot[]
 }
 
@@ -270,14 +271,20 @@ export function decodeSubChunk(
         })
       }
     }
-    if (tv?.drawerSlots && tv.drawerSlots.length > 0) {
+    const lowRaw = rawId.toLowerCase()
+    const isCustomDrawer = lowRaw.startsWith("storagedrawers:fullcustom") || lowRaw.startsWith("storagedrawers:halfcustom")
+    if ((tv?.drawerSlots && tv.drawerSlots.length > 0) || isCustomDrawer) {
+      const inferredCount =
+        tv?.drawerCount ??
+        (lowRaw.includes("4") ? 4 : lowRaw.includes("2") ? 2 : 1)
       drawerDisplays.push({
         x: baseX + lx,
         y: baseY + ly,
         z: baseZ + lz,
-        facing: tv.facing ?? 3,
-        drawerCount: tv.drawerCount ?? 1,
-        slots: tv.drawerSlots,
+        facing: tv?.facing ?? 3,
+        drawerCount: inferredCount,
+        isCustomFrame: isCustomDrawer,
+        slots: tv?.drawerSlots || [],
       })
     }
   }

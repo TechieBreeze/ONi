@@ -1192,14 +1192,23 @@ function buildModdedBlockRules(texIndex, existingRules, extraBlockIds) {
   const tcSlimeLeaf = pick(["tinker"], [/^slimeleaves/i]) || (texIndex.has("minecraft:leaves_oak") ? "minecraft:leaves_oak" : null)
   if (tcSlimeLeaf) blocks["TConstruct:slime.leaves"] = { all: tcSlimeLeaf, cutout: true, tint: "#4cd9c0" }
 
-  const sdFront = pick(["storagedrawers"], [/^drawers_oak_front_1$/i])
-  const sdSide = pick(["storagedrawers"], [/^drawers_oak_side$/i]) || sdFront
-  const sdCtrl = pick(["storagedrawers"], [/^drawers_controller_front$/i]) || sdFront
-  if (sdFront) {
-    for (const k of ["fullDrawers1", "fullDrawers2", "fullDrawers4", "halfDrawers2", "halfDrawers4", "fullCustom1", "fullCustom2", "fullCustom4"]) {
-      blocks[`StorageDrawers:${k}`] = { top: sdSide, bottom: sdSide, side: sdSide, front: sdFront }
-    }
-    blocks["StorageDrawers:controller"] = { top: sdSide, bottom: sdSide, side: sdSide, front: sdCtrl }
+  const sdFront1 = pick(["storagedrawers"], [/^drawers_oak_front_1$/i])
+  const sdFront2 = pick(["storagedrawers"], [/^drawers_oak_front_2$/i]) || sdFront1
+  const sdFront4 = pick(["storagedrawers"], [/^drawers_oak_front_4$/i]) || sdFront1
+  const sdSide = pick(["storagedrawers"], [/^drawers_oak_side$/i]) || sdFront1
+  const sdCompSide = pick(["storagedrawers"], [/^drawers_comp_side$/i]) || sdSide
+  const sdCtrl = pick(["storagedrawers"], [/^drawers_controller_front$/i]) || sdCompSide
+  if (sdFront1) {
+    blocks["StorageDrawers:fullDrawers1"] = { top: sdSide, bottom: sdSide, side: sdSide, front: sdFront1 }
+    blocks["StorageDrawers:fullDrawers2"] = { top: sdSide, bottom: sdSide, side: sdSide, front: sdFront2 }
+    blocks["StorageDrawers:fullDrawers4"] = { top: sdSide, bottom: sdSide, side: sdSide, front: sdFront4 }
+    blocks["StorageDrawers:halfDrawers2"] = { top: sdSide, bottom: sdSide, side: sdSide, front: sdFront2 }
+    blocks["StorageDrawers:halfDrawers4"] = { top: sdSide, bottom: sdSide, side: sdSide, front: sdFront4 }
+    blocks["StorageDrawers:fullCustom1"] = { top: sdSide, bottom: sdSide, side: sdSide, front: sdFront1 }
+    blocks["StorageDrawers:fullCustom2"] = { top: sdSide, bottom: sdSide, side: sdSide, front: sdFront2 }
+    blocks["StorageDrawers:fullCustom4"] = { top: sdSide, bottom: sdSide, side: sdSide, front: sdFront4 }
+    blocks["StorageDrawers:controller"] = { top: sdCompSide, bottom: sdCompSide, side: sdCompSide, front: sdCtrl }
+    blocks["StorageDrawers:controllerSlave"] = { all: sdCompSide }
   }
 
   // --- Forestry (Trees, Leaves, Hives, Apiary, Alveary, Factory Machines) ---
@@ -2375,6 +2384,7 @@ async function main() {
       k.startsWith("extrautils:trashcan") ||
       k.startsWith("amazingtrophies:") ||
       k.startsWith("tinker:") ||
+      k.startsWith("storagedrawers:") ||
       k.startsWith("ic2:blockdooralloy") ||
       k.startsWith("railcraft:brick.bleachedbone") ||
       k.startsWith("malisisdoors:door_") ||

@@ -717,6 +717,12 @@ export class TextureAtlasManager {
     return { x, y, w, h, tint: uv.tint }
   }
 
+  public getTilePixelRect(tileKey: string): { x: number; y: number; w: number; h: number } | null {
+    const c = this.remoteTileCoords.get(tileKey.toLowerCase())
+    if (!c) return null
+    return { x: c[0], y: c[1], w: TILE_SIZE, h: TILE_SIZE }
+  }
+
   public async loadRemoteAtlas(httpBase: string): Promise<boolean> {
     try {
       const mapRes = await fetch(`${httpBase}/api/world/atlas-map.json`, { cache: "no-cache" })
