@@ -512,27 +512,156 @@ function emitChest3D(
 }
 
 /**
- * Emits a real 3D Minecraft Hopper (top basin + middle funnel + directional output spout by meta & 7).
+ * Emits a real 3D Minecraft Hopper with recessed dark iron interior (`minecraft:hopper_inside`)
+ * so looking down into the hopper from above shows its authentic recessed basin instead of a hole!
  */
 function emitHopper3D(
-  buf: MeshBuffers,
+  opBuf: MeshBuffers,
+  cutBuf: MeshBuffers,
   faces: [FaceUV, FaceUV, FaceUV, FaceUV, FaceUV, FaceUV],
+  atlas: TextureAtlasManager,
   wx: number,
   wy: number,
   wz: number,
   meta: number
 ) {
-  // Top wide basin
-  emitSubBoxFaces(buf, faces, false, wx, wy, wz, 0, 0.625, 0, 1, 1, 1)
-  // Middle tapered funnel
-  emitSubBoxFaces(buf, faces, false, wx, wy, wz, 0.25, 0.25, 0.25, 0.75, 0.625, 0.75)
-  // Directional spout (0=DOWN, 2=NORTH -Z, 3=SOUTH +Z, 4=WEST -X, 5=EAST +X)
+  const outside = faces[2] // hopper_outside
+  const inside = atlas.getHopperInsideUv()
+  const outsideFaces: [FaceUV, FaceUV, FaceUV, FaceUV, FaceUV, FaceUV] = [
+    outside, outside, outside, outside, outside, outside,
+  ]
+  // 1. Top basin outer walls & cutout top rim (with real hopper_top)
+  emitSubBoxFaces(cutBuf, faces, false, wx, wy, wz, 0, 0.625, 0, 1, 1, 1)
+  // 2. Recessed inner basin floor (y = 0.6875) + 4 thin inner rim walls so looking down shows solid hopper_inside!
+  emitSubBoxFaces(opBuf, [inside, outside, outside, outside, outside, outside], false, wx, wy, wz, 0.125, 0.625, 0.125, 0.875, 0.6875, 0.875, true)
+  emitSubBoxFaces(opBuf, outsideFaces, false, wx, wy, wz, 0, 0.6875, 0, 1, 1, 0.125)
+  emitSubBoxFaces(opBuf, outsideFaces, false, wx, wy, wz, 0, 0.6875, 0.875, 1, 1, 1)
+  emitSubBoxFaces(opBuf, outsideFaces, false, wx, wy, wz, 0, 0.6875, 0.125, 0.125, 1, 0.875)
+  emitSubBoxFaces(opBuf, outsideFaces, false, wx, wy, wz, 0.875, 0.6875, 0.125, 1, 1, 0.875)
+  // 3. Middle tapered funnel
+  emitSubBoxFaces(opBuf, outsideFaces, false, wx, wy, wz, 0.25, 0.25, 0.25, 0.75, 0.625, 0.75)
+  // 4. Directional spout (0=DOWN, 2=NORTH -Z, 3=SOUTH +Z, 4=WEST -X, 5=EAST +X)
   const dir = meta & 7
-  if (dir === 2) emitSubBoxFaces(buf, faces, false, wx, wy, wz, 0.375, 0.25, 0, 0.625, 0.5, 0.25)
-  else if (dir === 3) emitSubBoxFaces(buf, faces, false, wx, wy, wz, 0.375, 0.25, 0.75, 0.625, 0.5, 1)
-  else if (dir === 4) emitSubBoxFaces(buf, faces, false, wx, wy, wz, 0, 0.25, 0.375, 0.25, 0.5, 0.625)
-  else if (dir === 5) emitSubBoxFaces(buf, faces, false, wx, wy, wz, 0.75, 0.25, 0.375, 1, 0.5, 0.625)
-  else emitSubBoxFaces(buf, faces, false, wx, wy, wz, 0.375, 0, 0.375, 0.625, 0.25, 0.625)
+  if (dir === 2) emitSubBoxFaces(opBuf, outsideFaces, false, wx, wy, wz, 0.375, 0.25, 0, 0.625, 0.5, 0.25)
+  else if (dir === 3) emitSubBoxFaces(opBuf, outsideFaces, false, wx, wy, wz, 0.375, 0.25, 0.75, 0.625, 0.5, 1)
+  else if (dir === 4) emitSubBoxFaces(opBuf, outsideFaces, false, wx, wy, wz, 0, 0.25, 0.375, 0.25, 0.5, 0.625)
+  else if (dir === 5) emitSubBoxFaces(opBuf, outsideFaces, false, wx, wy, wz, 0.75, 0.25, 0.375, 1, 0.5, 0.625)
+  else emitSubBoxFaces(opBuf, outsideFaces, false, wx, wy, wz, 0.375, 0, 0.375, 0.625, 0.25, 0.625)
+}
+
+/**
+ * Emits ExtraUtilities Trash Can (tapered bin body + overhanging rimmed lid + top handle).
+ */
+function emitTrashCan3D(
+  buf: MeshBuffers,
+  faces: [FaceUV, FaceUV, FaceUV, FaceUV, FaceUV, FaceUV],
+  wx: number,
+  wy: number,
+  wz: number
+) {
+  // Bin body (12x10x12)
+  emitSubBoxFaces(buf, faces, false, wx, wy, wz, 0.125, 0, 0.125, 0.875, 0.625, 0.875, true)
+  // Overhanging lid (14x3x14)
+  emitSubBoxFaces(buf, faces, false, wx, wy, wz, 0.0625, 0.625, 0.0625, 0.9375, 0.8125, 0.9375, true)
+  // Lid handle bar
+  emitSubBoxFaces(buf, faces, false, wx, wy, wz, 0.3125, 0.8125, 0.4375, 0.6875, 0.875, 0.5625, true)
+}
+
+/**
+ * Emits a Trophy on pedestal (AmazingTrophies / TwilightForest / OpenBlocks).
+ */
+function emitTrophy3D(
+  buf: MeshBuffers,
+  faces: [FaceUV, FaceUV, FaceUV, FaceUV, FaceUV, FaceUV],
+  atlas: TextureAtlasManager,
+  wx: number,
+  wy: number,
+  wz: number
+) {
+  // Stone/wooden pedestal base + plinth
+  emitSubBoxFaces(buf, faces, false, wx, wy, wz, 0.125, 0, 0.125, 0.875, 0.1875, 0.875, true)
+  emitSubBoxFaces(buf, faces, false, wx, wy, wz, 0.25, 0.1875, 0.25, 0.75, 0.34, 0.75, true)
+  // Golden trophy stem & cup emblem
+  const goldUv = atlas.getTintedMetalUv("#f5c542")
+  emitUniformBox(buf, goldUv, false, wx, wy, wz, 0.42, 0.34, 0.42, 0.58, 0.56, 0.58, true)
+  emitUniformBox(buf, goldUv, false, wx, wy, wz, 0.28, 0.56, 0.28, 0.72, 0.86, 0.72, true)
+}
+
+/**
+ * Emits a 3D Skull / Mob Head (8x8x8 inset cube).
+ */
+function emitSkull3D(
+  buf: MeshBuffers,
+  faces: [FaceUV, FaceUV, FaceUV, FaceUV, FaceUV, FaceUV],
+  wx: number,
+  wy: number,
+  wz: number
+) {
+  emitSubBoxFaces(buf, faces, false, wx, wy, wz, 0.25, 0, 0.25, 0.75, 0.5, 0.75, true)
+}
+
+/**
+ * Emits a Tinkers' Construct Seared Faucet (wall-mounted pouring spout).
+ */
+function emitFaucet3D(
+  buf: MeshBuffers,
+  faces: [FaceUV, FaceUV, FaceUV, FaceUV, FaceUV, FaceUV],
+  wx: number,
+  wy: number,
+  wz: number
+) {
+  emitSubBoxFaces(buf, faces, false, wx, wy, wz, 0.25, 0.25, 0.25, 0.75, 0.625, 0.75, true)
+  emitSubBoxFaces(buf, faces, false, wx, wy, wz, 0.3125, 0.125, 0.3125, 0.6875, 0.375, 0.6875, true)
+}
+
+/**
+ * Emits a Thaumcraft Warded Essentia Jar (inset glass jar + wooden cork neck).
+ */
+function emitJar3D(
+  opBuf: MeshBuffers,
+  cutBuf: MeshBuffers,
+  faces: [FaceUV, FaceUV, FaceUV, FaceUV, FaceUV, FaceUV],
+  atlas: TextureAtlasManager,
+  wx: number,
+  wy: number,
+  wz: number
+) {
+  emitSubBoxFaces(cutBuf, faces, false, wx, wy, wz, 0.1875, 0, 0.1875, 0.8125, 0.75, 0.8125, true)
+  const corkUv = atlas.getTintedMetalUv("#7c5832")
+  emitUniformBox(opBuf, corkUv, false, wx, wy, wz, 0.3125, 0.75, 0.3125, 0.6875, 0.875, 0.6875, true)
+}
+
+/**
+ * Emits a Thaumcraft Arcane Pedestal / Botania Apothecary (stepped base + pillar + top dish).
+ */
+function emitPedestal3D(
+  buf: MeshBuffers,
+  faces: [FaceUV, FaceUV, FaceUV, FaceUV, FaceUV, FaceUV],
+  wx: number,
+  wy: number,
+  wz: number
+) {
+  emitSubBoxFaces(buf, faces, false, wx, wy, wz, 0.0625, 0, 0.0625, 0.9375, 0.25, 0.9375, true)
+  emitSubBoxFaces(buf, faces, false, wx, wy, wz, 0.25, 0.25, 0.25, 0.75, 0.75, 0.75, true)
+  emitSubBoxFaces(buf, faces, false, wx, wy, wz, 0.125, 0.75, 0.125, 0.875, 1.0, 0.875, true)
+}
+
+/**
+ * Emits a luminous Thaumcraft Aura Node (:0) or Nitor (:1) floating orb!
+ */
+function emitAuraNode3D(
+  opBuf: MeshBuffers,
+  trBuf: MeshBuffers,
+  faces: [FaceUV, FaceUV, FaceUV, FaceUV, FaceUV, FaceUV],
+  wx: number,
+  wy: number,
+  wz: number,
+  isNitor: boolean
+) {
+  const core = isNitor ? 0.14 : 0.18
+  const halo = isNitor ? 0.24 : 0.34
+  emitUniformBox(opBuf, faces[0], true, wx, wy, wz, 0.5 - core, 0.5 - core, 0.5 - core, 0.5 + core, 0.5 + core, 0.5 + core, true)
+  emitUniformBox(trBuf, faces[0], true, wx, wy, wz, 0.5 - halo, 0.5 - halo, 0.5 - halo, 0.5 + halo, 0.5 + halo, 0.5 + halo, true)
 }
 
 /**
@@ -1192,7 +1321,35 @@ export function buildSubChunkGeometry(
               break
 
             case "hopper":
-              emitHopper3D(buf, app.faces, wx, wy, wz, app.meta)
+              emitHopper3D(opBuf, cutBuf, app.faces, atlas, wx, wy, wz, app.meta)
+              break
+
+            case "trashcan":
+              emitTrashCan3D(opBuf, app.faces, wx, wy, wz)
+              break
+
+            case "trophy":
+              emitTrophy3D(opBuf, app.faces, atlas, wx, wy, wz)
+              break
+
+            case "skull":
+              emitSkull3D(opBuf, app.faces, wx, wy, wz)
+              break
+
+            case "faucet":
+              emitFaucet3D(opBuf, app.faces, wx, wy, wz)
+              break
+
+            case "jar":
+              emitJar3D(opBuf, cutBuf, app.faces, atlas, wx, wy, wz)
+              break
+
+            case "pedestal":
+              emitPedestal3D(opBuf, app.faces, wx, wy, wz)
+              break
+
+            case "aura_node":
+              emitAuraNode3D(opBuf, trBuf, app.faces, wx, wy, wz, app.meta === 1)
               break
 
             case "tank": {

@@ -1048,37 +1048,104 @@ function buildModdedBlockRules(texIndex, existingRules, extraBlockIds) {
       blocks[`BiomesOPlenty:${n}`] = { top: bopLogTop, bottom: bopLogTop, side: bopLogSide }
     }
   }
-  const bopFlower = pick(["biomesoplenty"], [/^flower_daisy$/i, /^flower_clover$/i, /^flower_/i])
-  if (bopFlower) {
-    blocks["BiomesOPlenty:flowers"] = { all: bopFlower, cutout: true }
-    blocks["BiomesOPlenty:flowers2"] = { all: bopFlower, cutout: true }
+  // --- Biomes O' Plenty exact flowers (0..15), flowers2 (0..8), plants (0..15), lilies, mud, mushrooms ---
+  const bopFlowers = [
+    "clover", "swampflower", "deadbloom", "glowflower", "hydrangea", "cosmos", "daffodil", "wildflower",
+    "violet", "anemone", "lilyflower", "enderlotus", "bromeliad", "eyebulbbottom", "eyebulbtop", "dandelion",
+  ]
+  for (let i = 0; i < bopFlowers.length; i++) {
+    const tk = pick(["biomesoplenty"], [new RegExp(`^${bopFlowers[i]}$`, "i")])
+    if (tk) blocks[`BiomesOPlenty:flowers:${i}`] = { all: tk, cutout: true, ...(i === 3 ? { emissive: true } : {}) }
   }
+  if (blocks["BiomesOPlenty:flowers:5"]) blocks["BiomesOPlenty:flowers"] = blocks["BiomesOPlenty:flowers:5"]
 
-  // --- Tinkers' Construct (Smeltery, Seared Bricks, Crafting Station, Slime Leaves) ---
+  const bopFlowers2 = [
+    "hibiscus", "lilyofthevalley", "burningblossom", "lavender", "goldenrod", "bluebells", "minersdelight", "icyiris", "rose",
+  ]
+  for (let i = 0; i < bopFlowers2.length; i++) {
+    const tk = pick(["biomesoplenty"], [new RegExp(`^${bopFlowers2[i]}$`, "i")])
+    if (tk) blocks[`BiomesOPlenty:flowers2:${i}`] = { all: tk, cutout: true, ...(i === 2 ? { emissive: true } : {}) }
+  }
+  if (blocks["BiomesOPlenty:flowers2:0"]) blocks["BiomesOPlenty:flowers2"] = blocks["BiomesOPlenty:flowers2:0"]
+
+  const bopPlants = [
+    "deadgrass", "desertgrass", "desertsprouts", "dunegrass", "spectralfern", "thorn", "wildrice", "cattail",
+    "rivercane", "cattailtop", "cattailbottom", "wildcarrot", "cactus", "witherwart", "reed", "root",
+  ]
+  for (let i = 0; i < bopPlants.length; i++) {
+    const tk = pick(["biomesoplenty"], [new RegExp(`^${bopPlants[i]}$`, "i")])
+    if (tk) blocks[`BiomesOPlenty:plants:${i}`] = { all: tk, cutout: true }
+  }
+  if (blocks["BiomesOPlenty:plants:0"]) blocks["BiomesOPlenty:plants"] = blocks["BiomesOPlenty:plants:0"]
+  const bopLily = pick(["biomesoplenty"], [/^mediumlily$/i, /^smalllily$/i, /^tinylily$/i])
+  if (bopLily) blocks["BiomesOPlenty:lilyBop"] = { all: bopLily, cutout: true }
+  const bopMud = pick(["biomesoplenty"], [/^mud$/i])
+  if (bopMud) blocks["BiomesOPlenty:mud"] = { all: bopMud }
+  const bopGrassTop = pick(["biomesoplenty"], [/^grass_top$/i, /^origingrass1$/i])
+  if (bopGrassTop) blocks["BiomesOPlenty:bopGrass"] = { all: bopGrassTop }
+  const bopMush = pick(["biomesoplenty"], [/^glowshroom$/i, /^flatmushroom$/i, /^bluemilk$/i])
+  if (bopMush) blocks["BiomesOPlenty:mushrooms"] = { all: bopMush, cutout: true, emissive: true }
+
+  // --- Tinkers' Construct (Smeltery, Drain, Faucet, Casting Table/Basin, Tool Station/Forge, Slime) ---
   const tcSearedBrick = pick(["tinker"], [/^searedbrick$/i, /^nether_searedbrick$/i])
   const tcSearedStone = pick(["tinker"], [/^searedstone$/i, /^nether_searedstone$/i]) || tcSearedBrick
   const tcSearedCobble = pick(["tinker"], [/^searedcobble$/i]) || tcSearedStone
+  const tcSearedPaver = pick(["tinker"], [/^searedpaver$/i]) || tcSearedStone
+  const tcSearedCracked = pick(["tinker"], [/^searedbrickcracked$/i]) || tcSearedBrick
+  const tcSearedRoad = pick(["tinker"], [/^searedroad$/i]) || tcSearedStone
+  const tcSearedFancy = pick(["tinker"], [/^searedbrickfancy$/i]) || tcSearedBrick
+  const tcSearedSquare = pick(["tinker"], [/^searedbricksquare$/i]) || tcSearedBrick
   const tcSearedWindow = pick(["tinker"], [/^searedwindow_side$/i])
+  const tcSearedWindowTop = pick(["tinker"], [/^searedwindow_top$/i]) || tcSearedWindow
   const tcSearedGauge = pick(["tinker"], [/^searedgague_side$/i]) || tcSearedWindow
-  const tcSmelteryCtrl = pick(["tinker"], [/^nether_smeltery_inactive$/i]) || tcSearedBrick
+  const tcSearedGaugeTop = pick(["tinker"], [/^searedgague_top$/i]) || tcSearedGauge
+  const tcSmelteryCtrl = pick(["tinker"], [/^smeltery_inactive$/i, /^nether_smeltery_inactive$/i]) || tcSearedBrick
+  const tcSmelterySide = pick(["tinker"], [/^smeltery_side$/i, /^nether_smeltery_side$/i]) || tcSearedBrick
+  const tcDrainOut = pick(["tinker"], [/^drain_out$/i, /^nether_drain_out$/i]) || tcSearedStone
+  const tcDrainSide = pick(["tinker"], [/^drain_side$/i, /^nether_drain_side$/i]) || tcSearedBrick
+  const tcDrainBasin = pick(["tinker"], [/^drain_basin$/i, /^nether_drain_basin$/i]) || tcDrainOut
+  const tcCastTop = pick(["tinker"], [/^castingtable_top$/i]) || tcSearedStone
+  const tcCastSide = pick(["tinker"], [/^castingtable_side$/i]) || tcSearedStone
+  const tcCastBot = pick(["tinker"], [/^castingtable_bottom$/i]) || tcSearedStone
+  const tcBasinTop = pick(["tinker"], [/^blockcast_top$/i]) || tcSearedStone
+  const tcBasinSide = pick(["tinker"], [/^blockcast_side$/i]) || tcSearedStone
+  const tcBasinBot = pick(["tinker"], [/^blockcast_bottom$/i]) || tcSearedStone
+  const tcFaucet = pick(["tinker"], [/^faucet$/i, /^nether_faucet$/i]) || tcSearedStone
   if (tcSearedBrick) {
     blocks["TConstruct:SearedBrick"] = { all: tcSearedBrick }
     blocks["TConstruct:Smeltery"] = { all: tcSearedBrick }
-    blocks["TConstruct:Smeltery:0"] = { top: tcSearedStone, bottom: tcSearedStone, side: tcSearedBrick, front: tcSmelteryCtrl }
-    blocks["TConstruct:Smeltery:1"] = { all: tcSearedStone }
+    blocks["TConstruct:Smeltery:0"] = { top: tcSearedStone, bottom: tcSearedStone, side: tcSmelterySide, front: tcSmelteryCtrl }
+    blocks["TConstruct:Smeltery:1"] = { top: tcDrainSide, bottom: tcDrainSide, side: tcDrainSide, front: tcDrainOut, north: tcDrainBasin }
     blocks["TConstruct:Smeltery:2"] = { all: tcSearedBrick }
-    if (tcSearedGauge) blocks["TConstruct:Smeltery:3"] = { all: tcSearedGauge, transparent: true }
-    if (tcSearedWindow) blocks["TConstruct:Smeltery:4"] = { all: tcSearedWindow, transparent: true }
+    if (tcSearedGauge) blocks["TConstruct:Smeltery:3"] = { top: tcSearedGaugeTop, bottom: tcSearedGaugeTop, side: tcSearedGauge, cutout: true }
+    if (tcSearedWindow) blocks["TConstruct:Smeltery:4"] = { top: tcSearedWindowTop, bottom: tcSearedWindowTop, side: tcSearedWindow, cutout: true }
     blocks["TConstruct:Smeltery:5"] = { all: tcSearedStone }
     blocks["TConstruct:Smeltery:6"] = { all: tcSearedCobble }
-    blocks["TConstruct:SearedBlock"] = { all: tcSearedStone }
+    blocks["TConstruct:Smeltery:7"] = { all: tcSearedPaver }
+    blocks["TConstruct:Smeltery:8"] = { all: tcSearedCracked }
+    blocks["TConstruct:Smeltery:9"] = { all: tcSearedRoad }
+    blocks["TConstruct:Smeltery:10"] = { all: tcSearedFancy }
+    blocks["TConstruct:Smeltery:11"] = { all: tcSearedSquare }
+    blocks["TConstruct:SearedBlock"] = { top: tcCastTop, bottom: tcCastBot, side: tcCastSide }
+    blocks["TConstruct:SearedBlock:0"] = { top: tcCastTop, bottom: tcCastBot, side: tcCastSide }
+    blocks["TConstruct:SearedBlock:1"] = { all: tcFaucet }
+    blocks["TConstruct:SearedBlock:2"] = { top: tcBasinTop, bottom: tcBasinBot, side: tcBasinSide }
+    blocks["TConstruct:SearedBlockNether:0"] = { top: tcCastTop, bottom: tcCastBot, side: tcCastSide }
+    blocks["TConstruct:SearedBlockNether:1"] = { all: tcFaucet }
+    blocks["TConstruct:SearedBlockNether:2"] = { top: tcBasinTop, bottom: tcBasinBot, side: tcBasinSide }
     blocks["TConstruct:CraftedSoil"] = { all: tcSearedCobble }
   }
   const tcCraftTop = pick(["tinker"], [/^craftingstation_top$/i])
   const tcCraftSide = pick(["tinker"], [/^craftingstation_side$/i])
   if (tcCraftTop && tcCraftSide) {
     blocks["TConstruct:CraftingStation"] = { top: tcCraftTop, bottom: tcCraftSide, side: tcCraftSide }
+    blocks["TConstruct:CraftingSlab"] = { top: tcCraftTop, bottom: tcCraftSide, side: tcCraftSide }
+    blocks["TConstruct:ToolStationBlock"] = { top: tcCraftTop, bottom: tcCraftSide, side: tcCraftSide }
+    blocks["TConstruct:ToolForgeBlock"] = { top: tcSearedStone || tcCraftTop, bottom: tcSearedStone || tcCraftSide, side: tcSearedBrick || tcCraftSide }
+    blocks["TConstruct:Armor.DryingRack"] = { all: tcCraftSide }
   }
+  const tcSlimeBlue = pick(["tinker"], [/^slime_blue$/i])
+  if (tcSlimeBlue) blocks["TConstruct:slime.gel"] = { all: tcSlimeBlue, transparent: true }
   const tcLavaTankTop = pick(["tinker"], [/^lavatank_top$/i])
   const tcLavaTankSide = pick(["tinker"], [/^lavatank_side$/i])
   if (tcLavaTankSide) {
@@ -1362,12 +1429,221 @@ function buildModdedBlockRules(texIndex, existingRules, extraBlockIds) {
   if (obElevRot) blocks["OpenBlocks:elevator_rotating"] = { all: obElevRot }
   if (obTank) blocks["OpenBlocks:tank"] = { all: obTank, cutout: true }
 
+  // --- ExtraUtilities (Trash Cans 0=Item, 1=Fluid, 2=Energy, Pipes, Transfer Nodes) ---
   const euPipe = pick(["extrautils"], [/^pipes$/i])
-  if (euPipe) blocks["ExtraUtilities:pipes"] = { all: euPipe }
-
-  if (texIndex.has("minecraft:glass")) {
-    blocks["Thaumcraft:blockJar"] = { all: "minecraft:glass", transparent: true }
+  if (euPipe) {
+    blocks["ExtraUtilities:pipes"] = { all: euPipe }
+    blocks["ExtraUtilities:extractor_base"] = { all: euPipe }
   }
+  const euTrashSide = pick(["extrautils"], [/^trashcan$/i])
+  const euTrashTop = pick(["extrautils"], [/^trashcan_top$/i]) || euTrashSide
+  const euTrashBot = pick(["extrautils"], [/^trashcan_bottom$/i]) || euTrashSide
+  const euTrash1Side = pick(["extrautils"], [/^trashcan1$/i]) || euTrashSide
+  const euTrash1Top = pick(["extrautils"], [/^trashcan1_top$/i]) || euTrashTop
+  const euTrash1Bot = pick(["extrautils"], [/^trashcan1_bottom$/i]) || euTrashBot
+  const euTrash2Side = pick(["extrautils"], [/^trashcan2$/i]) || euTrashSide
+  const euTrash2Top = pick(["extrautils"], [/^trashcan2_top$/i]) || euTrashTop
+  const euTrash2Bot = pick(["extrautils"], [/^trashcan2_bottom$/i]) || euTrashBot
+  if (euTrashSide) {
+    blocks["ExtraUtilities:trashcan"] = { top: euTrashTop, bottom: euTrashBot, side: euTrashSide }
+    blocks["ExtraUtilities:trashcan:0"] = { top: euTrashTop, bottom: euTrashBot, side: euTrashSide }
+    blocks["ExtraUtilities:trashcan:1"] = { top: euTrash1Top, bottom: euTrash1Bot, side: euTrash1Side }
+    blocks["ExtraUtilities:trashcan:2"] = { top: euTrash2Top, bottom: euTrash2Bot, side: euTrash2Side }
+  }
+
+  // --- Thaumcraft (Aura Nodes, Nitor, Warded Jars, Pedestals, Runic Matrix, Crucible, Alembics, Lamps, Tables, Plants, Tubes) ---
+  const tcPick = (name) => pick(["thaumcraft"], [new RegExp(`^${name}$`, "i")])
+  const tcJarSide = tcPick("jar_side") || (texIndex.has("minecraft:glass") ? "minecraft:glass" : null)
+  const tcJarTop = tcPick("jar_top") || tcJarSide
+  const tcJarBot = tcPick("jar_bottom") || tcJarTop
+  const tcJarVoidSide = tcPick("jar_side_void") || tcJarSide
+  const tcJarVoidTop = tcPick("jar_top_void") || tcJarTop
+  if (tcJarSide) {
+    blocks["Thaumcraft:blockJar"] = { top: tcJarTop, bottom: tcJarBot, side: tcJarSide, cutout: true }
+    blocks["Thaumcraft:blockJar:0"] = { top: tcJarTop, bottom: tcJarBot, side: tcJarSide, cutout: true }
+    blocks["Thaumcraft:blockJar:3"] = { top: tcJarVoidTop, bottom: tcJarBot, side: tcJarVoidSide, cutout: true }
+    blocks["MagicBees:effectJar"] = { top: tcJarTop, bottom: tcJarBot, side: tcJarSide, cutout: true }
+  }
+  const tcGlow = tcPick("animatedglow") || tcPick("crystal") || (texIndex.has("minecraft:glowstone") ? "minecraft:glowstone" : null)
+  if (tcGlow) {
+    blocks["Thaumcraft:blockAiry:0"] = { all: tcGlow, emissive: true, transparent: true, tint: "#a8e6ff" }
+    blocks["Thaumcraft:blockAiry:1"] = { all: tcGlow, emissive: true, transparent: true, tint: "#ffd166" }
+  }
+  const tcArcStone = tcPick("arcane_stone")
+  const tcPedSide = tcPick("pedestal_side") || tcArcStone
+  const tcPedTop = tcPick("pedestal_top") || tcArcStone
+  const tcAlFurnFront = tcPick("al_furnace_front_off") || tcArcStone
+  const tcAlFurnSide = tcPick("al_furnace_side") || tcArcStone
+  const tcAlFurnTop = tcPick("al_furnace_top") || tcArcStone
+  const tcMatrix = tcPick("crystalframe") || tcArcStone
+  const tcInfFurn = tcPick("furnace0") || tcArcStone
+  if (tcArcStone) {
+    blocks["Thaumcraft:blockStoneDevice"] = { all: tcArcStone }
+    blocks["Thaumcraft:blockStoneDevice:0"] = { top: tcAlFurnTop, bottom: tcAlFurnTop, side: tcAlFurnSide, front: tcAlFurnFront }
+    blocks["Thaumcraft:blockStoneDevice:1"] = { top: tcPedTop, bottom: tcPedTop, side: tcPedSide }
+    blocks["Thaumcraft:blockStoneDevice:2"] = { all: tcMatrix, emissive: true }
+    blocks["Thaumcraft:blockStoneDevice:3"] = { top: tcPedTop, bottom: tcPedTop, side: tcPedSide }
+    blocks["Thaumcraft:blockStoneDevice:4"] = { all: tcArcStone }
+    blocks["Thaumcraft:blockStoneDevice:9"] = { all: tcInfFurn }
+    blocks["Thaumcraft:blockStoneDevice:11"] = { top: tcPedTop, bottom: tcPedTop, side: tcPedSide }
+    blocks["ThaumicTinkerer:repairer"] = { top: tcPedTop, bottom: tcPedTop, side: tcPedSide }
+    blocks["thaumicbases:blockSalisMundus"] = { all: tcArcStone, tint: "#c084fc", emissive: true }
+  }
+  const tcMetal = tcPick("metalbase") || (texIndex.has("minecraft:iron_block") ? "minecraft:iron_block" : null)
+  const tcCrucSide = tcPick("crucible2") || tcPick("crucible1") || tcMetal
+  const tcCrucTop = tcPick("crucible1") || tcCrucSide
+  const tcCrucBot = tcPick("crucible3") || tcCrucSide
+  const tcAlch = tcPick("alchemyblock") || tcMetal
+  const tcAlchAdv = tcPick("alchemyblockadv") || tcAlch
+  const tcLampSide = tcPick("lamp_side") || tcMetal
+  const tcLampTop = tcPick("lamp_top") || tcLampSide
+  const tcLampGrowSide = tcPick("lamp_grow_side") || tcLampSide
+  const tcLampGrowTop = tcPick("lamp_grow_top") || tcLampTop
+  const tcLampFertSide = tcPick("lamp_fert_side") || tcLampSide
+  const tcLampFertTop = tcPick("lamp_fert_top") || tcLampTop
+  if (tcMetal) {
+    blocks["Thaumcraft:blockMetalDevice"] = { all: tcMetal }
+    blocks["Thaumcraft:blockMetalDevice:0"] = { top: tcCrucTop, bottom: tcCrucBot, side: tcCrucSide }
+    blocks["Thaumcraft:blockMetalDevice:1"] = { top: tcAlch, bottom: tcAlch, side: tcAlch }
+    blocks["Thaumcraft:blockMetalDevice:2"] = { top: tcLampTop, bottom: tcLampTop, side: tcLampSide, emissive: true }
+    blocks["Thaumcraft:blockMetalDevice:7"] = { top: tcLampGrowTop, bottom: tcLampGrowTop, side: tcLampGrowSide, emissive: true }
+    blocks["Thaumcraft:blockMetalDevice:8"] = { top: tcLampFertTop, bottom: tcLampFertTop, side: tcLampFertSide, emissive: true }
+    blocks["Thaumcraft:blockMetalDevice:9"] = { all: tcAlch }
+    blocks["Thaumcraft:blockMetalDevice:10"] = { all: tcAlch }
+    blocks["Thaumcraft:blockMetalDevice:11"] = { all: tcAlchAdv }
+    blocks["Thaumcraft:blockTube"] = { all: tcPick("es_1") || tcMetal }
+  }
+  const tcWoodPlain = tcPick("woodplain") || (texIndex.has("minecraft:planks_oak") ? "minecraft:planks_oak" : null)
+  const tcTableQuill = tcPick("tablequill") || tcWoodPlain
+  if (tcWoodPlain) {
+    blocks["Thaumcraft:blockTable"] = { top: tcTableQuill, bottom: tcWoodPlain, side: tcWoodPlain }
+    blocks["Thaumcraft:blockTable:15"] = { top: tcArcStone || tcTableQuill, bottom: tcWoodPlain, side: tcWoodPlain }
+    blocks["WitchingGadgets:WG_WoodenDevice"] = { all: tcWoodPlain }
+  }
+  const tcShimmer = tcPick("shimmerleaf")
+  const tcCinder = tcPick("cinderpearl")
+  const tcFlower = tcPick("flower") || tcShimmer
+  if (tcShimmer) blocks["Thaumcraft:blockCustomPlant:2"] = { all: tcShimmer, cutout: true, emissive: true }
+  if (tcCinder) blocks["Thaumcraft:blockCustomPlant:3"] = { all: tcCinder, cutout: true, emissive: true }
+  if (tcFlower) blocks["Thaumcraft:blockCustomPlant"] = { all: tcFlower, cutout: true }
+
+  // --- Botania (Mystical Flowers 0..15, Special Flowers, Mana Pool, Spreader, Petal Apothecary) ---
+  for (let i = 0; i < 16; i++) {
+    const bf = pick(["botania"], [new RegExp(`^alt/flower${i}$`, "i"), new RegExp(`^flower${i}$`, "i")])
+    if (bf) {
+      blocks[`Botania:flower:${i}`] = { all: bf, cutout: true }
+      blocks[`Botania:shinyFlower:${i}`] = { all: bf, cutout: true, emissive: true }
+    }
+  }
+  const botSpecial = pick(["botania"], [/^alt\/flowerglimmering0$/i, /^alt\/flower0$/i, /^flower0$/i])
+  if (botSpecial) {
+    blocks["Botania:flower"] = { all: botSpecial, cutout: true }
+    blocks["Botania:specialFlower"] = { all: botSpecial, cutout: true, emissive: true }
+  }
+  const botLivingRock = pick(["botania"], [/^livingrock0$/i, /^livingrock$/i]) || (texIndex.has("minecraft:stone") ? "minecraft:stone" : null)
+  const botLivingWood = pick(["botania"], [/^livingwood0$/i, /^livingwood$/i]) || (texIndex.has("minecraft:planks_spruce") ? "minecraft:planks_spruce" : null)
+  if (botLivingRock) {
+    blocks["Botania:pool"] = { all: botLivingRock }
+    blocks["Botania:altar"] = { all: botLivingRock }
+  }
+  if (botLivingWood) blocks["Botania:spreader"] = { all: botLivingWood }
+
+  // --- Trophies & Skulls (AmazingTrophies, TwilightForest, Vanilla Skull) ---
+  const atPedestal = pick(["amazingtrophies"], [/^trophy_pedestal$/i]) || (texIndex.has("minecraft:stone_slab_top") ? "minecraft:stone_slab_top" : null)
+  if (atPedestal) blocks["amazingtrophies:trophy"] = { all: atPedestal }
+  if (texIndex.has("minecraft:planks_dark_oak") || texIndex.has("minecraft:planks_oak")) {
+    blocks["TwilightForest:tile.TFTrophy"] = { all: texIndex.has("minecraft:planks_dark_oak") ? "minecraft:planks_dark_oak" : "minecraft:planks_oak" }
+  }
+  if (texIndex.has("minecraft:water_still")) {
+    blocks["TwilightForest:tile.TFPortal"] = { all: "minecraft:water_still", transparent: true, emissive: true, tint: "#60a5fa" }
+    blocks["personalspace:personalPortal"] = { all: "minecraft:water_still", transparent: true, emissive: true, tint: "#38bdf8" }
+  }
+
+  // --- EnderIO Capacitor Bank / Machines, IC2 Rubber, CookingForBlockheads, Et Futurum, Draconic, HEE, MagicBees, Misc ---
+  const eioCapBank = pick(["enderio"], [/^capacitorbank$/i, /^capacitorbanksimple$/i])
+  const eioCapSimple = pick(["enderio"], [/^capacitorbanksimple$/i]) || eioCapBank
+  if (eioCapBank) {
+    blocks["EnderIO:blockCapBank"] = { all: eioCapBank }
+    blocks["EnderIO:blockCapBank:1"] = { all: eioCapSimple }
+    blocks["EnderIO:blockCapBank:2"] = { all: eioCapBank }
+  }
+  const eioMach = pick(["enderio"], [/^machineside$/i, /^machinechassis$/i])
+  if (eioMach) {
+    blocks["EnderIO:blockSoulBinder"] = { all: eioMach }
+    blocks["EnderIO:blockSliceAndSplice"] = { all: eioMach }
+  }
+  const ic2RubWood = pick(["ic2"], [/^blockrubwood$/i])
+  const ic2RubLeaves = pick(["ic2"], [/^blockrubleaves$/i])
+  const ic2MiningTip = pick(["ic2"], [/^machine\/blockminingtip$/i])
+  if (ic2RubWood) blocks["IC2:blockRubWood"] = { all: ic2RubWood }
+  if (ic2RubLeaves) blocks["IC2:blockRubLeaves"] = { all: ic2RubLeaves, cutout: true, tint: "#4f8f3c" }
+  if (ic2MiningTip) blocks["IC2:blockMiningTip"] = { all: ic2MiningTip }
+
+  const cfbTop = pick(["cookingforblockheads"], [/^cooking_table_top$/i])
+  const cfbSide = pick(["cookingforblockheads"], [/^cooking_table_side$/i]) || cfbTop
+  const cfbFront = pick(["cookingforblockheads"], [/^cooking_table_front$/i]) || cfbSide
+  const cfbFloor = pick(["cookingforblockheads"], [/^white_kitchen_floor$/i])
+  if (cfbTop) {
+    blocks["cookingforblockheads:cookingtable"] = { top: cfbTop, bottom: cfbSide, side: cfbSide, front: cfbFront }
+    for (const k of ["sink", "counter", "countercorner", "cookingoven", "fridge", "toaster", "toolrack"]) {
+      blocks[`cookingforblockheads:${k}`] = { top: cfbTop, bottom: cfbSide, side: cfbSide, front: cfbFront }
+    }
+  }
+  if (cfbFloor) blocks["cookingforblockheads:white_kitchen_floor"] = { all: cfbFloor }
+
+  const efPick = (name) => pick(["etfuturum", "minecraft"], [new RegExp(`^${name}$`, "i")])
+  const efAncientTop = efPick("ancient_debris_top")
+  const efAncientSide = efPick("ancient_debris_side")
+  if (efAncientSide) blocks["etfuturum:ancient_debris"] = { top: efAncientTop || efAncientSide, bottom: efAncientTop || efAncientSide, side: efAncientSide }
+  const efBudAmethyst = efPick("budding_amethyst") || efPick("amethyst_block")
+  const efBudCluster = efPick("amethyst_cluster") || efBudAmethyst
+  if (efBudAmethyst) blocks["etfuturum:budding_amethyst"] = { all: efBudAmethyst }
+  if (efBudCluster) blocks["etfuturum:amethyst_cluster_2"] = { all: efBudCluster, cutout: true, emissive: true }
+  const efDeepRedstone = efPick("deepslate_redstone_ore")
+  if (efDeepRedstone) blocks["etfuturum:deepslate_redstone_ore"] = { all: efDeepRedstone }
+  const efChorusPlant = efPick("chorus_plant")
+  const efChorusFlower = efPick("chorus_flower")
+  if (efChorusPlant) blocks["etfuturum:chorus_plant"] = { all: efChorusPlant }
+  if (efChorusFlower) blocks["etfuturum:chorus_flower"] = { all: efChorusFlower }
+  const efLilyVal = efPick("lily_of_the_valley")
+  if (efLilyVal) blocks["etfuturum:lily_of_the_valley"] = { all: efLilyVal, cutout: true }
+  const efGlowLichen = efPick("glow_lichen")
+  if (efGlowLichen) blocks["etfuturum:glow_lichen"] = { all: efGlowLichen, cutout: true, emissive: true }
+  const efCaveVine = efPick("cave_vines") || efPick("cave_vines_plant")
+  if (efCaveVine) {
+    blocks["etfuturum:cave_vine"] = { all: efCaveVine, cutout: true }
+    blocks["etfuturum:cave_vine_plant"] = { all: efCaveVine, cutout: true }
+  }
+  if (texIndex.has("minecraft:wool_colored_white")) blocks["etfuturum:white_bed"] = { all: "minecraft:wool_colored_white" }
+  if (texIndex.has("minecraft:wool_colored_orange")) blocks["etfuturum:orange_bed"] = { all: "minecraft:wool_colored_orange" }
+  if (texIndex.has("minecraft:planks_spruce")) blocks["etfuturum:sign_spruce"] = { all: "minecraft:planks_spruce" }
+
+  const deOre = pick(["draconicevolution"], [/^draconium_ore/i, /^draconiumore/i])
+  if (deOre) blocks["DraconicEvolution:draconiumOre"] = { all: deOre, emissive: true }
+  const heeOre = pick(["hardcoreenderexpansion"], [/^end_powder_ore$/i])
+  if (heeOre) blocks["HardcoreEnderExpansion:end_powder_ore"] = { all: heeOre, emissive: true }
+  const heeObs = pick(["hardcoreenderexpansion"], [/^obsidian_special/i]) || (texIndex.has("minecraft:obsidian") ? "minecraft:obsidian" : null)
+  if (heeObs) {
+    blocks["HardcoreEnderExpansion:obsidian_special_glow"] = { all: heeObs, emissive: true }
+    blocks["HardcoreEnderExpansion:essence_altar"] = { all: heeObs }
+  }
+  if (hiveSide) blocks["MagicBees:hive"] = { top: hiveTop, bottom: hiveTop, side: hiveSide }
+  const natGlow = pick(["natura"], [/glowshroom/i]) || bopMush
+  if (natGlow) blocks["Natura:purpleGlowshroom"] = { all: natGlow, cutout: true, emissive: true }
+  if (texIndex.has("minecraft:flower_pot")) blocks["minecraft:flower_pot"] = { all: "minecraft:flower_pot" }
+  if (texIndex.has("minecraft:cauldron_side")) {
+    blocks["minecraft:cauldron"] = { top: "minecraft:cauldron_top", bottom: "minecraft:cauldron_bottom", side: "minecraft:cauldron_side" }
+  }
+  if (texIndex.has("minecraft:wool_colored_red")) blocks["minecraft:bed"] = { all: "minecraft:wool_colored_red" }
+  if (texIndex.has("minecraft:lever")) blocks["minecraft:lever"] = { all: "minecraft:lever", cutout: true }
+  if (texIndex.has("minecraft:fire_layer_0")) blocks["minecraft:fire"] = { all: "minecraft:fire_layer_0", cutout: true, emissive: true }
+  if (texIndex.has("minecraft:stone")) blocks["minecraft:monster_egg"] = { all: "minecraft:stone" }
+  if (texIndex.has("minecraft:flower_dandelion")) {
+    blocks["fether:glow_flower"] = { all: "minecraft:flower_dandelion", cutout: true, emissive: true }
+    blocks["fether:nether_garden"] = { all: "minecraft:flower_rose", cutout: true }
+    blocks["ProjRed|Exploration:projectred.exploration.lily"] = { all: "minecraft:flower_blue_orchid", cutout: true }
+  }
+
   const eioReservoir = pick(["enderio"], [/^reservoir$/i, /^reservoirmb$/i])
   if (eioReservoir) {
     blocks["EnderIO:blockReservoir"] = { all: eioReservoir, cutout: true }
@@ -1377,10 +1653,6 @@ function buildModdedBlockRules(texIndex, existingRules, extraBlockIds) {
   if (texIndex.has("minecraft:dirt")) blocks["Ztones:cleanDirt"] = { all: "minecraft:dirt" }
   if (texIndex.has("minecraft:farmland_wet")) blocks["RandomThings:fertilizedDirt_tilled"] = { top: "minecraft:farmland_wet", bottom: "minecraft:dirt", side: "minecraft:dirt" }
   if (texIndex.has("minecraft:end_stone")) blocks["Botania:endStoneBrick"] = { all: "minecraft:end_stone" }
-  if (texIndex.has("minecraft:wool_colored_white")) {
-    blocks["cookingforblockheads:white_kitchen_floor"] = { all: "minecraft:wool_colored_white" }
-  }
-  if (texIndex.has("minecraft:iron_block")) blocks["Thaumcraft:blockTube"] = { all: "minecraft:iron_block" }
   const lpBasic = pick(["logisticspipes"], [/^pipes\/new_texture\/basic$/i])
   if (lpBasic) blocks["LogisticsPipes:logisticsPipeBlock"] = { all: lpBasic, cutout: true }
   else if (gtSteel) blocks["LogisticsPipes:logisticsPipeBlock"] = { all: gtSteel }
@@ -1586,7 +1858,7 @@ function parseArgs(argv) {
     out: path.resolve(process.cwd(), "backend/data/world"),
     snapshot: "",
     token: "",
-    maxTiles: 9200,
+    maxTiles: 9600,
     includeResourcePacks: false,
   }
   for (let i = 2; i < argv.length; i++) {
@@ -1795,7 +2067,11 @@ async function main() {
         const down = (mask & 4) !== 0
         const left = (mask & 8) !== 0
         const out = new Uint8Array(TILE_SIZE * TILE_SIZE * 4)
-        const pickSrc = (vert, horiz) => (!vert && !horiz ? t0 : vert && horiz ? t1 : !vert && horiz ? t2 : t3)
+        // OptiFine method=compact exact quadrant mapping:
+        // t0 = unconnected (!vert && !horiz), t1 = connected both (vert && horiz),
+        // t2 = connected VERTICALLY (vert && !horiz -> open top/bottom, closed left/right),
+        // t3 = connected HORIZONTALLY (!vert && horiz -> open left/right, closed top/bottom)!
+        const pickSrc = (vert, horiz) => (!vert && !horiz ? t0 : vert && horiz ? t1 : vert && !horiz ? t2 : t3)
         const qTL = pickSrc(up, left)
         const qTR = pickSrc(up, right)
         const qBL = pickSrc(down, left)
@@ -1907,6 +2183,10 @@ async function main() {
       k.startsWith("ironchest:") ||
       k.startsWith("openblocks:") ||
       k.startsWith("buildcraftfactory:") ||
+      k.startsWith("thaumcraft:") ||
+      k.startsWith("extrautils:trashcan") ||
+      k.startsWith("amazingtrophies:") ||
+      k.startsWith("tinker:") ||
       k.startsWith("metalbarrels:") ||
       k.startsWith("etfuturum:metalbarrels/") ||
       /^natura:(barley|cotton)_\d+$/.test(k)

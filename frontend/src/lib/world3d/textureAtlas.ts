@@ -72,6 +72,13 @@ export type BlockShape =
   | "chest"
   | "hopper"
   | "tank"
+  | "trashcan"
+  | "trophy"
+  | "skull"
+  | "faucet"
+  | "jar"
+  | "pedestal"
+  | "aura_node"
   | "low_block"
   | "forestry_machine"
   | "launch_pad"
@@ -154,12 +161,16 @@ export function classifyBlockShape(blockId: string): { shape: BlockShape; meta: 
   const lower = base.toLowerCase()
 
   // 1. Invisible air / aura / gas / heat / multiblock dummy blocks (never render!)
+  // NOTE: Thaumcraft:blockAiry:0 is an Aura Node & :1 is Nitor (visible glowing magic orbs!),
+  // while metas 2..15 (e.g. :3, :5) are invisible technical air blocks!
   if (
     lower === "minecraft:air" ||
     lower === "minecraft:barrier" ||
-    lower === "thaumcraft:blockairy" ||
+    (lower === "thaumcraft:blockairy" && meta !== 0 && meta !== 1) ||
     lower === "galacticraftcore:tile.dummyblock" ||
     lower === "galacticraftmars:tile.cryodummy" ||
+    lower === "minecraft:tripwire" ||
+    lower === "draconicevolution:placeditem" ||
     lower.includes("breatheableair") ||
     lower.includes("brightair") ||
     lower === "railcraft:residual.heat" ||
@@ -169,7 +180,12 @@ export function classifyBlockShape(blockId: string): { shape: BlockShape; meta: 
     return { shape: "invisible", meta }
   }
 
-  // 1b. Non-full specialized 3D models (Forestry TESR machines, Galacticraft Launch Pad & NASA Workbench)
+  // 1a. Thaumcraft Aura Node (:0) & Nitor (:1) luminous magic orbs
+  if (lower === "thaumcraft:blockairy" && (meta === 0 || meta === 1)) {
+    return { shape: "aura_node", meta }
+  }
+
+  // 1b. Non-full specialized 3D models (Forestry TESR, Launch Pad, NASA Workbench, Trash Can, Trophies, Skulls, Faucet, Jars, Pedestals)
   if (lower === "forestry:factory") {
     return { shape: "forestry_machine", meta }
   }
@@ -182,6 +198,31 @@ export function classifyBlockShape(blockId: string): { shape: BlockShape; meta: 
   }
   if (lower === "galacticraftcore:tile.rocketworkbench") {
     return { shape: "nasa_workbench", meta }
+  }
+  if (lower === "extrautilities:trashcan") {
+    return { shape: "trashcan", meta }
+  }
+  if (
+    lower === "amazingtrophies:trophy" ||
+    lower === "twilightforest:tile.tftrophy" ||
+    lower === "openblocks:trophy"
+  ) {
+    return { shape: "trophy", meta }
+  }
+  if (lower === "minecraft:skull" || lower === "enderio:blockendermanskull") {
+    return { shape: "skull", meta }
+  }
+  if ((lower === "tconstruct:searedblock" || lower === "tconstruct:searedblocknether") && meta === 1) {
+    return { shape: "faucet", meta }
+  }
+  if (lower === "thaumcraft:blockjar" || lower === "magicbees:effectjar") {
+    return { shape: "jar", meta }
+  }
+  if (
+    (lower === "thaumcraft:blockstonedevice" && (meta === 1 || meta === 3 || meta === 11)) ||
+    lower === "botania:altar"
+  ) {
+    return { shape: "pedestal", meta }
   }
 
   // 2. Stairs (authentic 2-step L geometry oriented by meta)
@@ -221,10 +262,23 @@ export function classifyBlockShape(blockId: string): { shape: BlockShape; meta: 
     lower === "biomesoplenty:plants" ||
     lower === "biomesoplenty:saplings" ||
     lower === "biomesoplenty:mushrooms" ||
+    lower === "thaumcraft:blockcustomplant" ||
+    lower === "botania:flower" ||
+    lower === "botania:shinyflower" ||
+    lower === "botania:specialflower" ||
+    lower === "etfuturum:lily_of_the_valley" ||
+    lower === "etfuturum:amethyst_cluster_2" ||
+    lower === "etfuturum:cave_vine" ||
+    lower === "etfuturum:cave_vine_plant" ||
+    lower === "fether:glow_flower" ||
+    lower === "fether:nether_garden" ||
+    lower === "natura:purpleglowshroom" ||
+    lower === "minecraft:fire" ||
     lower === "cropsnh:cropsticks" ||
     lower.includes("garden") ||
     lower.includes("sapling") ||
     lower.includes("flower") ||
+    lower.includes("lily") ||
     lower.includes("crop")
   ) {
     return { shape: "cross", meta }
@@ -255,8 +309,10 @@ export function classifyBlockShape(blockId: string): { shape: BlockShape; meta: 
     lower === "minecraft:snow_layer" ||
     lower === "minecraft:carpet" ||
     lower === "minecraft:waterlily" ||
+    lower === "biomesoplenty:lilybop" ||
     lower === "minecraft:trapdoor" ||
     lower === "opencomputers:keyboard" ||
+    lower === "etfuturum:glow_lichen" ||
     lower.includes("pressure_plate") ||
     lower.includes("_rail") ||
     lower === "minecraft:rail" ||
@@ -828,6 +884,14 @@ export class TextureAtlasManager {
     }
 
     return null
+  }
+
+  /**
+   * Returns real Minecraft Hopper interior texture (`minecraft:hopper_inside`) for recessed basin floor.
+   */
+  public getHopperInsideUv(): FaceUV {
+    const c = this.remoteTileCoords.get("minecraft:hopper_inside") || this.remoteTileCoords.get("minecraft:hopper_outside")
+    return c ? this.rectToUv(c[0], c[1], [0.85, 0.85, 0.88]) : this.procUv("pipe_metal", [0.35, 0.36, 0.4])
   }
 
   /**
