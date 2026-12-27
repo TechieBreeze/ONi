@@ -220,13 +220,14 @@ function parseModelBaseBytecode(jarPath, className) {
   let inCtor = false
   let texW = 64
   let texH = 32
-  const parts = new Map() // fieldName -> { u, v, boxes: [], px, py, pz, rx, ry, rz, mirror, texW, texH }
+  const parts = new Map() // fieldName -> { u, v, boxNamePrefix, boxes: [], px, py, pz, rx, ry, rz, mirror, texW, texH }
+  const namedTexOffsets = new Map() // "head.box" -> [u, v]
   const stack = []
 
   const getPart = (name) => {
     let p = parts.get(name)
     if (!p) {
-      p = { name, u: 0, v: 0, boxes: [], px: 0, py: 0, pz: 0, rx: 0, ry: 0, rz: 0, mirror: false, texW: null, texH: null }
+      p = { name, u: 0, v: 0, boxNamePrefix: "", boxes: [], px: 0, py: 0, pz: 0, rx: 0, ry: 0, rz: 0, mirror: false, texW: null, texH: null }
       parts.set(name, p)
     }
     return p
@@ -261,8 +262,13 @@ function parseModelBaseBytecode(jarPath, className) {
     else if (op.startsWith("iconst_")) pushConst(Number(op.slice(7)))
     else if (op === "bipush" || op === "sipush") pushConst(Number(rest.split(/\s+/)[0]))
     else if (op === "ldc" || op === "ldc_w" || op === "ldc2_w") {
-      const numMatch = rest.match(/\/\/\s*(?:float|double|int)\s+(-?[\d.eE+-]+)/)
-      pushConst(numMatch ? parseFloat(numMatch[1]) : 0)
+      const strMatch = rest.match(/\/\/\s*String\s+(.+)$/)
+      if (strMatch) {
+        pushConst(strMatch[1].trim())
+      } else {
+        const numMatch = rest.match(/\/\/\s*(?:float|double|int)\s+(-?[\d.eE+-]+)/)
+        pushConst(numMatch ? parseFloat(numMatch[1]) : 0)
+      }
     } else if (op === "fneg" || op === "ineg") {
       pushConst(-Number(pop()))
     } else if (op === "fload_1") {
@@ -305,12 +311,16 @@ function parseModelBaseBytecode(jarPath, className) {
         const p = getPart(fname)
         p.u = val.u
         p.v = val.v
+        if (val.prefix) p.boxNamePrefix = val.prefix
       }
     } else if (op === "invokespecial") {
       if (rest.includes("ModelRenderer.\"<init>\":(Lnet/minecraft/client/model/ModelBase;II)V")) {
         const v = Number(pop())
         const u = Number(pop())
         stack.push({ newRenderer: true, u, v })
+      } else if (rest.includes("ModelRenderer.\"<init>\":(Lnet/minecraft/client/model/ModelBase;Ljava/lang/String;)V")) {
+        const prefix = String(pop())
+        stack.push({ newRenderer: true, u: 0, v: 0, prefix })
       } else if (rest.includes("setRotation:(Lnet/minecraft/client/model/ModelRenderer;FFF)V") || rest.includes("setStartingAngles:(Lnet/minecraft/client/model/ModelRenderer;FFF)V")) {
         const rz = Number(pop())
         const ry = Number(pop())
@@ -322,7 +332,27 @@ function parseModelBaseBytecode(jarPath, className) {
         }
       }
     } else if (op === "invokevirtual") {
-      if (rest.includes("func_78790_a:(FFFIIIF)V") || rest.includes("addBox:(FFFIIIF)")) {
+      if (rest.includes("func_78085_a:(Ljava/lang/String;II)V") || rest.includes("setTextureOffset:(Ljava/lang/String;II)")) {
+        const v = Number(pop())
+        const u = Number(pop())
+        const key = String(pop())
+        namedTexOffsets.set(key, [u, v])
+      } else if (rest.includes("func_78786_a:(Ljava/lang/String;FFFIII)Lnet/minecraft/client/model/ModelRenderer;") || rest.includes("addBox:(Ljava/lang/String;FFFIII)")) {
+        const dz = Number(pop())
+        const dy = Number(pop())
+        const dx = Number(pop())
+        const oz = Number(pop())
+        const oy = Number(pop())
+        const ox = Number(pop())
+        const bName = String(pop())
+        const target = pop()
+        if (target && target.field) {
+          const p = getPart(target.field)
+          const off = namedTexOffsets.get(`${p.boxNamePrefix}.${bName}`) || namedTexOffsets.get(bName) || [p.u, p.v]
+          p.boxes.push({ ox, oy, oz, dx, dy, dz, u: off[0], v: off[1] })
+          stack.push(target)
+        }
+      } else if (rest.includes("func_78790_a:(FFFIIIF)V") || rest.includes("addBox:(FFFIIIF)")) {
         pop() // scaleFactor float
         const dz = Number(pop())
         const dy = Number(pop())
@@ -369,39 +399,51 @@ function parseModelBaseBytecode(jarPath, className) {
   return { texW, texH, parts: [...parts.values()].filter((p) => p.boxes.length > 0) }
 }
 
-function buildEntityObjFromModelBase(jarPath, className, comment, yShiftBlocks = 0) {
+function buildEntityObjFromModelBase(jarPath, className, comment, yShiftBlocks = 0, partFilter = null, centerX = false) {
   const parsed = parseModelBaseBytecode(jarPath, className)
+  const filteredParts = partFilter ? parsed.parts.filter((p) => partFilter(p.name)) : parsed.parts
+  const useParts = filteredParts.length > 0 ? filteredParts : parsed.parts
   const builder = createObjBuilder()
-  // Measure min/max Y so we can ground the model cleanly if needed
-  // Minecraft RenderTier1Rocket applies glScalef(-1, -1, 1) and scale 1/16:
-  // Techne Y points DOWN -> World Y = -techneY / 16
   let minWorldY = Infinity
-  for (const p of parsed.parts) {
+  let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity
+  for (const p of useParts) {
     for (const b of p.boxes) {
+      for (const dx of [0, b.dx]) {
+        const wx = -(b.ox + dx + p.px) / 16
+        if (wx < minX) minX = wx
+        if (wx > maxX) maxX = wx
+      }
       for (const dy of [0, b.dy]) {
         const wy = -(b.oy + dy + p.py) / 16
         if (wy < minWorldY) minWorldY = wy
       }
+      for (const dz of [0, b.dz]) {
+        const wz = (b.oz + dz + p.pz) / 16
+        if (wz < minZ) minZ = wz
+        if (wz > maxZ) maxZ = wz
+      }
     }
   }
   const groundOffset = Number.isFinite(minWorldY) ? -minWorldY + yShiftBlocks : 0
+  const cxOff = centerX && Number.isFinite(minX) ? -(minX + maxX) * 0.5 : 0
+  const czOff = centerX && Number.isFinite(minZ) ? -(minZ + maxZ) * 0.5 : 0
 
-  for (const p of parsed.parts) {
+  for (const p of useParts) {
     const tw = p.texW || parsed.texW
     const th = p.texH || parsed.texH
     for (const b of p.boxes) {
       builder.addTechneBox(
-        { ...b, px: p.px, py: p.py, pz: p.pz, rx: p.rx, ry: p.ry, rz: p.rz, u: p.u, v: p.v, mirror: p.mirror },
+        { ...b, px: p.px, py: p.py, pz: p.pz, rx: p.rx, ry: p.ry, rz: p.rz, u: b.u !== undefined ? b.u : p.u, v: b.v !== undefined ? b.v : p.v, mirror: p.mirror },
         tw,
         th,
-        (x, y, z) => [-x / 16, -y / 16 + groundOffset, z / 16]
+        (x, y, z) => [-x / 16 + cxOff, -y / 16 + groundOffset, z / 16 + czOff]
       )
     }
   }
   return {
-    obj: builder.buildObj(`${comment} (${parsed.parts.length} parts, ${builder.getBoxCount()} boxes, ${parsed.texW}x${parsed.texH})`),
+    obj: builder.buildObj(`${comment} (${useParts.length} parts, ${builder.getBoxCount()} boxes, ${parsed.texW}x${parsed.texH})`),
     boxCount: builder.getBoxCount(),
-    partCount: parsed.parts.length,
+    partCount: useParts.length,
   }
 }
 
@@ -441,6 +483,8 @@ function main() {
   const gcJar = findJar(modsDir, /^Galacticraft-.*\.jar$/i)
   const gsJar = findJar(modsDir, /^GalaxySpace-.*\.jar$/i)
   const forJar = findJar(modsDir, /^Forestry-.*\.jar$/i)
+  const atJar = findJar(modsDir, /^amazingtrophies.*\.jar$/i)
+  const tfJar = findJar(modsDir, /^twilightforest.*\.jar$/i)
 
   let count = 0
   const extractEntry = (entries, src, dstName) => {
@@ -512,6 +556,45 @@ function main() {
       extractEntry(forEntries, `assets/forestry/textures/blocks/${kind}_base.png`, `forestry_${kind}_base.png`)
       extractEntry(forEntries, `assets/forestry/textures/blocks/${kind}_tank_resource_empty.png`, `forestry_${kind}_rtank.png`)
       extractEntry(forEntries, `assets/forestry/textures/blocks/${kind}_tank_product_empty.png`, `forestry_${kind}_ptank.png`)
+    }
+  }
+
+  // 4. AmazingTrophies real trophy_pedestal.obj + trophy_pedestal.png
+  if (atJar) {
+    console.log(`[Models] Reading AmazingTrophies JAR: ${path.basename(atJar)}`)
+    const atEntries = readZipEntryMap(atJar)
+    extractEntry(atEntries, "assets/amazingtrophies/models/trophy_pedestal.obj", "trophy_pedestal.obj")
+    extractEntry(atEntries, "assets/amazingtrophies/textures/blocks/trophy_pedestal.png", "trophy_pedestal.png")
+  }
+
+  // 5. TwilightForest real Boss Trophy Head models + textures (skullType 0..8)
+  if (tfJar) {
+    console.log(`[Models] Reading TwilightForest JAR: ${path.basename(tfJar)}`)
+    const tfEntries = readZipEntryMap(tfJar)
+    const headOnly = (nm) => /head|jaw|frill|crown|horn|snout|ear|eye|mouth|brow|face|nose|tooth|teeth|tongue|beard/i.test(nm)
+    const tfSpecs = [
+      { id: 0, cls: "twilightforest.client.model.ModelTFHydraHead", tex: "assets/twilightforest/textures/model/hydra4.png", filter: null },
+      { id: 1, cls: "twilightforest.client.model.ModelTFNaga", tex: "assets/twilightforest/textures/model/nagahead.png", filter: null },
+      { id: 2, cls: "twilightforest.client.model.ModelTFLich", tex: "assets/twilightforest/textures/model/twilightlich64.png", filter: headOnly },
+      { id: 3, cls: "twilightforest.client.model.ModelTFGhast", tex: "assets/twilightforest/textures/model/towerboss.png", filter: (nm) => nm === "body" },
+      { id: 4, cls: "twilightforest.client.model.ModelTFSnowQueen", tex: "assets/twilightforest/textures/model/snowqueen.png", filter: headOnly },
+      { id: 5, cls: "twilightforest.client.model.ModelTFMinoshroom", tex: "assets/twilightforest/textures/model/minoshroomtaur.png", filter: headOnly },
+      { id: 6, cls: "twilightforest.client.model.ModelTFKnightPhantom2", tex: "assets/twilightforest/textures/model/phantomskeleton.png", filter: headOnly },
+      { id: 7, cls: "twilightforest.client.model.ModelTFYetiAlpha", tex: "assets/twilightforest/textures/model/yetialpha.png", filter: headOnly },
+      { id: 8, cls: "twilightforest.client.model.ModelTFQuestRam", tex: "assets/twilightforest/textures/model/questram.png", filter: headOnly },
+    ]
+    for (const sp of tfSpecs) {
+      extractEntry(tfEntries, sp.tex, `tf_trophy_${sp.id}.png`)
+      try {
+        const built = buildEntityObjFromModelBase(tfJar, sp.cls, `TwilightForest Trophy ${sp.id}`, 0, sp.filter, true)
+        if (built.boxCount > 0) {
+          fs.writeFileSync(path.join(args.out, `tf_trophy_${sp.id}.obj`), built.obj)
+          count++
+          console.log(`  -> tf_trophy_${sp.id}.obj (${built.partCount} parts, ${built.boxCount} boxes)`)
+        }
+      } catch (e) {
+        console.warn(`  ! Failed tf_trophy_${sp.id}: ${e.message}`)
+      }
     }
   }
 

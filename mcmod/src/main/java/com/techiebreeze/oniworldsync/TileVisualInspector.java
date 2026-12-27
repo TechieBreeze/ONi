@@ -134,7 +134,13 @@ public class TileVisualInspector {
     private static Class<?> forestryTileBaseClass;
     private static Method forestryGetOrientation;
 
-    // OpenComputers TileEntities reflection
+    // Trophies reflection (AmazingTrophies & TwilightForest)
+    private static Class<?> atTrophyClass;
+    private static Method atGetProperties;
+    private static Method atPropsGetId;
+    private static Class<?> tfTrophyClass;
+    private static Method tfGetSkullType;
+    private static Method tfGetSkullRot;
     private static Class<?> ocRotatableClass;
     private static Method ocRotFacing;
     private static Class<?> ocComputerClass;
@@ -316,6 +322,20 @@ public class TileVisualInspector {
         try {
             forestryTileBaseClass = Class.forName("forestry.core.tiles.TileForestry");
             forestryGetOrientation = findMethod(forestryTileBaseClass, "getOrientation");
+        } catch (Throwable ignored) {}
+
+        try {
+            atTrophyClass = Class.forName("glowredman.amazingtrophies.trophy.TileEntityTrophy");
+            atGetProperties = findMethod(atTrophyClass, "getProperties");
+            Class<?> propsCls = Class.forName("glowredman.amazingtrophies.api.TrophyProperties");
+            atPropsGetId = findMethod(propsCls, "getID");
+        } catch (Throwable ignored) {}
+        try {
+            tfTrophyClass = Class.forName("twilightforest.tileentity.TileEntityTFTrophy");
+            tfGetSkullType = findMethod(tfTrophyClass, "func_145904_a");
+            if (tfGetSkullType == null) tfGetSkullType = findMethod(tfTrophyClass, "getSkullType");
+            tfGetSkullRot = findMethod(tfTrophyClass, "func_145906_b");
+            if (tfGetSkullRot == null) tfGetSkullRot = findMethod(tfTrophyClass, "getSkullRotation");
         } catch (Throwable ignored) {}
 
         try {
@@ -622,6 +642,12 @@ public class TileVisualInspector {
         }
         if (lpPipeTileClass != null && lpPipeTileClass.isInstance(te)) {
             return inspectLogisticsPipe(te, localIdx);
+        }
+        if (atTrophyClass != null && atTrophyClass.isInstance(te)) {
+            return inspectAmazingTrophy(te, localIdx);
+        }
+        if (tfTrophyClass != null && tfTrophyClass.isInstance(te)) {
+            return inspectTfTrophy(te, localIdx);
         }
         String clsName = te.getClass().getName();
         if (clsName.startsWith("li.cil.oc.common.tileentity.")) {
@@ -1207,6 +1233,43 @@ public class TileVisualInspector {
         obj.addProperty("facing", dir);
         obj.add("sides", sides);
         return obj;
+    }
+
+    private static JsonObject inspectAmazingTrophy(TileEntity te, int localIdx) {
+        try {
+            JsonObject obj = new JsonObject();
+            obj.addProperty("idx", localIdx);
+            obj.addProperty("type", "te_faces");
+            obj.addProperty("model", "amazing_trophy");
+            obj.addProperty("trophyRot", te.getBlockMetadata() & 15);
+            if (atGetProperties != null && atPropsGetId != null) {
+                Object props = atGetProperties.invoke(te);
+                if (props != null) {
+                    Object id = atPropsGetId.invoke(props);
+                    if (id != null) obj.addProperty("trophyId", String.valueOf(id));
+                }
+            }
+            return obj;
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    private static JsonObject inspectTfTrophy(TileEntity te, int localIdx) {
+        try {
+            int skullType = tfGetSkullType != null ? ((Number) tfGetSkullType.invoke(te)).intValue() : 0;
+            int skullRot = tfGetSkullRot != null ? ((Number) tfGetSkullRot.invoke(te)).intValue() : 0;
+            JsonObject obj = new JsonObject();
+            obj.addProperty("idx", localIdx);
+            obj.addProperty("type", "te_faces");
+            obj.addProperty("model", "tf_trophy");
+            obj.addProperty("trophyType", Math.max(0, Math.min(8, skullType)));
+            obj.addProperty("trophyRot", skullRot & 15);
+            obj.addProperty("facing", te.getBlockMetadata() & 7);
+            return obj;
+        } catch (Throwable ignored) {
+            return null;
+        }
     }
 
     private static JsonObject inspectForestryMachine(TileEntity te, int localIdx) {

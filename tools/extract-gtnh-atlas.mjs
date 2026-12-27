@@ -1137,11 +1137,15 @@ function buildModdedBlockRules(texIndex, existingRules, extraBlockIds) {
   }
   const tcCraftTop = pick(["tinker"], [/^craftingstation_top$/i])
   const tcCraftSide = pick(["tinker"], [/^craftingstation_side$/i])
+  const tcTsSide = pick(["tinker"], [/^toolstation_side$/i]) || tcCraftSide
+  const tcTsBot = pick(["tinker"], [/^toolstation_bottom$/i]) || tcTsSide
+  const tcTfTop = pick(["tinker"], [/^toolforge_top$/i]) || tcCraftTop
+  const tcTfSide = pick(["tinker"], [/^toolforge_iron$/i, /^toolforge_steel$/i]) || tcSearedBrick || tcTsSide
   if (tcCraftTop && tcCraftSide) {
     blocks["TConstruct:CraftingStation"] = { top: tcCraftTop, bottom: tcCraftSide, side: tcCraftSide }
     blocks["TConstruct:CraftingSlab"] = { top: tcCraftTop, bottom: tcCraftSide, side: tcCraftSide }
-    blocks["TConstruct:ToolStationBlock"] = { top: tcCraftTop, bottom: tcCraftSide, side: tcCraftSide }
-    blocks["TConstruct:ToolForgeBlock"] = { top: tcSearedStone || tcCraftTop, bottom: tcSearedStone || tcCraftSide, side: tcSearedBrick || tcCraftSide }
+    blocks["TConstruct:ToolStationBlock"] = { top: tcCraftTop, bottom: tcTsBot, side: tcTsSide }
+    blocks["TConstruct:ToolForgeBlock"] = { top: tcTfTop, bottom: tcTsBot, side: tcTfSide }
     blocks["TConstruct:Armor.DryingRack"] = { all: tcCraftSide }
   }
   const tcSlimeBlue = pick(["tinker"], [/^slime_blue$/i])
@@ -1575,9 +1579,38 @@ function buildModdedBlockRules(texIndex, existingRules, extraBlockIds) {
   const ic2RubWood = pick(["ic2"], [/^blockrubwood$/i])
   const ic2RubLeaves = pick(["ic2"], [/^blockrubleaves$/i])
   const ic2MiningTip = pick(["ic2"], [/^machine\/blockminingtip$/i])
+  const ic2DoorBot = pick(["ic2"], [/^blockdooralloy\.bottom$/i])
+  const ic2DoorTop = pick(["ic2"], [/^blockdooralloy\.top$/i]) || ic2DoorBot
   if (ic2RubWood) blocks["IC2:blockRubWood"] = { all: ic2RubWood }
   if (ic2RubLeaves) blocks["IC2:blockRubLeaves"] = { all: ic2RubLeaves, cutout: true, tint: "#4f8f3c" }
   if (ic2MiningTip) blocks["IC2:blockMiningTip"] = { all: ic2MiningTip }
+  if (ic2DoorBot) {
+    blocks["IC2:blockDoorAlloy"] = { all: ic2DoorBot }
+    for (let m = 0; m < 8; m++) blocks[`IC2:blockDoorAlloy:${m}`] = { all: ic2DoorBot }
+    for (let m = 8; m < 16; m++) blocks[`IC2:blockDoorAlloy:${m}`] = { all: ic2DoorTop }
+  }
+  const rcBoneBrick = pick(["railcraft"], [/^brick\.bleachedbone$/i])
+  if (rcBoneBrick) blocks["Railcraft:brick.bleachedbone"] = { all: rcBoneBrick }
+  const malDoor = pick(["malisisdoors"], [/^door_factory$/i, /^door_iron_lower$/i])
+  if (malDoor) blocks["malisisdoors:null"] = { all: malDoor }
+  const gtMetalBlk = pick(["gregtech"], [/^materialicons\/none\/block1$/i])
+  if (gtMetalBlk) {
+    blocks["gregtech:gt.blockmetal7"] = { all: gtMetalBlk }
+    blocks["gregtech:gt.blockmetal8"] = { all: gtMetalBlk }
+  }
+  const sdWork = pick(["storagedrawers"], [/^drawers_oak_side$/i])
+  if (sdWork) blocks["StorageDrawers:framingTable"] = { all: sdWork }
+  const genAlv = pick(["genetics"], [/^alveary$/i]) || forAlvPlain
+  if (genAlv) blocks["Genetics:labMachine"] = { all: genAlv }
+  const decChest = pick(["ironchest"], [/^obsidian_side$/i]) || (texIndex.has("minecraft:chest_normal_side") ? "minecraft:chest_normal_side" : null)
+  if (decChest) blocks["miscutils:blockDecayablesChest"] = { all: decChest }
+  if (ocCaseSide) blocks["pico8:pico8"] = { top: ocCaseTop || ocCaseSide, bottom: ocCaseTop || ocCaseSide, side: ocCaseSide, front: ocCaseFront || ocCaseSide }
+  if (texIndex.has("minecraft:planks_oak")) blocks["BiblioCraft:BiblioClipboard"] = { all: "minecraft:planks_oak" }
+  if (texIndex.has("minecraft:leaves_oak")) {
+    for (const k of ["harvestcraft:pamPlum", "harvestcraft:pamWalnut", "harvestcraft:pamApple", "BiomesOPlenty:fruitBop"]) {
+      blocks[k] = { all: "minecraft:leaves_oak", cutout: true, tint: "#65a30d" }
+    }
+  }
 
   const cfbTop = pick(["cookingforblockheads"], [/^cooking_table_top$/i])
   const cfbSide = pick(["cookingforblockheads"], [/^cooking_table_side$/i]) || cfbTop
@@ -2187,6 +2220,9 @@ async function main() {
       k.startsWith("extrautils:trashcan") ||
       k.startsWith("amazingtrophies:") ||
       k.startsWith("tinker:") ||
+      k.startsWith("ic2:blockdooralloy") ||
+      k.startsWith("railcraft:brick.bleachedbone") ||
+      k.startsWith("malisisdoors:door_") ||
       k.startsWith("metalbarrels:") ||
       k.startsWith("etfuturum:metalbarrels/") ||
       /^natura:(barley|cotton)_\d+$/.test(k)

@@ -94,12 +94,24 @@ export interface ForestryMachineInstance {
   facing: number
 }
 
+export interface TrophyInstance {
+  x: number
+  y: number
+  z: number
+  kind: "amazing" | "twilight"
+  meta: number
+  trophyType: number
+  trophyRot: number
+  trophyId?: string
+}
+
 export interface DecodedSubChunk {
   subChunk: worldModel.WorldSubChunk
   voxels: Uint16Array
   appearances: (ResolvedBlockAppearance | null)[]
   teMap: Map<number, worldModel.WorldTileVisual>
   forestryMachines: ForestryMachineInstance[]
+  trophies: TrophyInstance[]
   atlas: TextureAtlasManager
   highestNonAirY: number
 }
@@ -129,6 +141,7 @@ export function decodeSubChunk(
     }
   }
   const forestryMachines: ForestryMachineInstance[] = []
+  const trophies: TrophyInstance[] = []
   const baseX = subChunk.cx * 16
   const baseY = subChunk.cy * 16
   const baseZ = subChunk.cz * 16
@@ -137,10 +150,10 @@ export function decodeSubChunk(
     if (pid === 0) continue
     const app = appearances[pid]
     const tv = teMap.get(i)
+    const lx = i & 15
+    const lz = (i >> 4) & 15
+    const ly = (i >> 8) & 15
     if (tv?.model === "forestry_machine" || app?.shape === "forestry_machine") {
-      const lx = i & 15
-      const lz = (i >> 4) & 15
-      const ly = (i >> 8) & 15
       const meta = app?.meta ?? 1
       const kind = tv?.forestryKind || FORESTRY_META_KINDS[meta] || "carpenter"
       forestryMachines.push({
@@ -149,6 +162,20 @@ export function decodeSubChunk(
         z: baseZ + lz,
         kind,
         facing: tv?.facing ?? 3,
+      })
+    } else if (tv?.model === "amazing_trophy" || tv?.model === "tf_trophy" || app?.shape === "trophy") {
+      const rawId = (subChunk.palette[pid] || "").toLowerCase()
+      const isTf = tv?.model === "tf_trophy" || rawId.includes("tftrophy")
+      const meta = app?.meta ?? 0
+      trophies.push({
+        x: baseX + lx,
+        y: baseY + ly,
+        z: baseZ + lz,
+        kind: isTf ? "twilight" : "amazing",
+        meta,
+        trophyType: tv?.trophyType ?? 0,
+        trophyRot: tv?.trophyRot ?? (meta & 15),
+        trophyId: tv?.trophyId,
       })
     }
   }
@@ -163,7 +190,7 @@ export function decodeSubChunk(
     }
     if (highestNonAirY >= 0) break
   }
-  return { subChunk, voxels, appearances, teMap, forestryMachines, atlas, highestNonAirY }
+  return { subChunk, voxels, appearances, teMap, forestryMachines, trophies, atlas, highestNonAirY }
 }
 
 export interface BuiltSubChunkGeometry {
@@ -568,23 +595,50 @@ function emitTrashCan3D(
 }
 
 /**
- * Emits a Trophy on pedestal (AmazingTrophies / TwilightForest / OpenBlocks).
+ * Emits a real 4-part Minecraft Anvil (base + lower neck + waist + heavy top anvil head).
  */
-function emitTrophy3D(
+function emitAnvil3D(
   buf: MeshBuffers,
   faces: [FaceUV, FaceUV, FaceUV, FaceUV, FaceUV, FaceUV],
-  atlas: TextureAtlasManager,
   wx: number,
   wy: number,
-  wz: number
+  wz: number,
+  meta: number
 ) {
-  // Stone/wooden pedestal base + plinth
-  emitSubBoxFaces(buf, faces, false, wx, wy, wz, 0.125, 0, 0.125, 0.875, 0.1875, 0.875, true)
-  emitSubBoxFaces(buf, faces, false, wx, wy, wz, 0.25, 0.1875, 0.25, 0.75, 0.34, 0.75, true)
-  // Golden trophy stem & cup emblem
-  const goldUv = atlas.getTintedMetalUv("#f5c542")
-  emitUniformBox(buf, goldUv, false, wx, wy, wz, 0.42, 0.34, 0.42, 0.58, 0.56, 0.58, true)
-  emitUniformBox(buf, goldUv, false, wx, wy, wz, 0.28, 0.56, 0.28, 0.72, 0.86, 0.72, true)
+  const zAxis = (meta & 1) === 0
+  if (zAxis) {
+    emitSubBoxFaces(buf, faces, false, wx, wy, wz, 0.125, 0, 0.125, 0.875, 0.25, 0.875)
+    emitSubBoxFaces(buf, faces, false, wx, wy, wz, 0.25, 0.25, 0.1875, 0.75, 0.3125, 0.8125)
+    emitSubBoxFaces(buf, faces, false, wx, wy, wz, 0.375, 0.3125, 0.25, 0.625, 0.625, 0.75)
+    emitSubBoxFaces(buf, faces, false, wx, wy, wz, 0.1875, 0.625, 0, 0.8125, 1.0, 1.0)
+  } else {
+    emitSubBoxFaces(buf, faces, false, wx, wy, wz, 0.125, 0, 0.125, 0.875, 0.25, 0.875)
+    emitSubBoxFaces(buf, faces, false, wx, wy, wz, 0.1875, 0.25, 0.25, 0.8125, 0.3125, 0.75)
+    emitSubBoxFaces(buf, faces, false, wx, wy, wz, 0.25, 0.3125, 0.375, 0.75, 0.625, 0.625)
+    emitSubBoxFaces(buf, faces, false, wx, wy, wz, 0, 0.625, 0.1875, 1.0, 1.0, 0.8125)
+  }
+}
+
+/**
+ * Emits a thin wall-aligned Minecraft / IC2 / Malisis Door slab (3/16 thick).
+ */
+function emitDoor3D(
+  buf: MeshBuffers,
+  faces: [FaceUV, FaceUV, FaceUV, FaceUV, FaceUV, FaceUV],
+  wx: number,
+  wy: number,
+  wz: number,
+  meta: number
+) {
+  const t = 0.1875
+  const dir = meta & 3
+  const open = (meta & 4) !== 0
+  const eff = open ? (dir + 1) & 3 : dir
+  // eff: 0=west edge, 1=north edge, 2=east edge, 3=south edge
+  if (eff === 0) emitSubBoxFaces(buf, faces, false, wx, wy, wz, 0, 0, 0, t, 1, 1, true)
+  else if (eff === 1) emitSubBoxFaces(buf, faces, false, wx, wy, wz, 0, 0, 0, 1, 1, t, true)
+  else if (eff === 2) emitSubBoxFaces(buf, faces, false, wx, wy, wz, 1 - t, 0, 0, 1, 1, 1, true)
+  else emitSubBoxFaces(buf, faces, false, wx, wy, wz, 0, 0, 1 - t, 1, 1, 1, true)
 }
 
 /**
@@ -1329,7 +1383,15 @@ export function buildSubChunkGeometry(
               break
 
             case "trophy":
-              emitTrophy3D(opBuf, app.faces, atlas, wx, wy, wz)
+              // Rendered by World3DEngine using REAL trophy_pedestal.obj & TwilightForest Boss Head .obj models!
+              break
+
+            case "anvil":
+              emitAnvil3D(opBuf, app.faces, wx, wy, wz, app.meta)
+              break
+
+            case "door":
+              emitDoor3D(buf, app.faces, wx, wy, wz, app.meta)
               break
 
             case "skull":

@@ -79,6 +79,8 @@ export type BlockShape =
   | "jar"
   | "pedestal"
   | "aura_node"
+  | "anvil"
+  | "door"
   | "low_block"
   | "forestry_machine"
   | "launch_pad"
@@ -171,6 +173,8 @@ export function classifyBlockShape(blockId: string): { shape: BlockShape; meta: 
     lower === "galacticraftmars:tile.cryodummy" ||
     lower === "minecraft:tripwire" ||
     lower === "draconicevolution:placeditem" ||
+    lower === "hardcoreenderexpansion:corrupted_energy_low" ||
+    lower === "forgemultipart:block" ||
     lower.includes("breatheableair") ||
     lower.includes("brightair") ||
     lower === "railcraft:residual.heat" ||
@@ -347,8 +351,14 @@ export function classifyBlockShape(blockId: string): { shape: BlockShape; meta: 
     return { shape: "fence", meta }
   }
 
-  // 10. Glass panes, iron bars, doors
-  if (lower.includes("pane") || lower === "minecraft:iron_bars" || lower.includes("_door")) {
+  // 10. Glass panes, iron bars, doors, anvils
+  if (lower === "minecraft:anvil") {
+    return { shape: "anvil", meta }
+  }
+  if (lower === "ic2:blockdooralloy" || lower === "malisisdoors:null" || lower.includes("_door")) {
+    return { shape: "door", meta }
+  }
+  if (lower.includes("pane") || lower === "minecraft:iron_bars") {
     return { shape: "pane", meta }
   }
 

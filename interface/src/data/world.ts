@@ -43,10 +43,16 @@ export interface WorldTileVisual {
     cross?: boolean
     /** True when te_faces should render as an inset 3D chest box with front latch (e.g. IronChest) */
     chest?: boolean
-    /** Optional non-full custom 3D model hint (e.g. "forestry_machine", "launch_pad", "nasa_workbench") */
-    model?: "forestry_machine" | "launch_pad" | "nasa_workbench"
+    /** Optional non-full custom 3D model hint (e.g. "forestry_machine", "launch_pad", "nasa_workbench", "amazing_trophy", "tf_trophy") */
+    model?: "forestry_machine" | "launch_pad" | "nasa_workbench" | "amazing_trophy" | "tf_trophy"
     /** Forestry RenderMachine subtype ("carpenter" | "centrifuge" | "squeezer" | "fermenter" | "still" | "bottler" | "moistener") */
     forestryKind?: string
+    /** Trophy subtype/ID (TF skullType 0..8 or AmazingTrophies ID) */
+    trophyId?: string
+    /** Trophy skullType (0..8 for TwilightForest boss heads) */
+    trophyType?: number
+    /** Trophy yaw rotation step (0..15, each 22.5 deg) */
+    trophyRot?: number
     /** Optional GT/Logistics/OC pipe sub-kind for authentic collars, glass frames, and open ends */
     pipeKind?: "item" | "fluid" | "cable" | "logistics" | "oc_cable"
     /** Exact pipe texture icon key (e.g. "i:logisticspipes:pipes/new_texture/crafting") */

@@ -8,6 +8,7 @@ import {
   decodeSubChunk,
   type DecodedSubChunk,
   type ForestryMachineInstance,
+  type TrophyInstance,
 } from "./chunkMesher"
 import { TextureAtlasManager, type AtlasStatusInfo } from "./textureAtlas"
 
@@ -191,6 +192,7 @@ export class World3DEngine {
   private machineGroup = new THREE.Group()
   private ocScreenGroup = new THREE.Group()
   private forestryGroup = new THREE.Group()
+  private trophyGroup = new THREE.Group()
   private playerGroup = new THREE.Group()
   private entityGroup = new THREE.Group()
   private skyDome: ReturnType<typeof createSkyDome>
@@ -201,6 +203,7 @@ export class World3DEngine {
   private objTemplateCache = new Map<string, Promise<THREE.Group | null>>()
   private modelMaterialCache = new Map<string, THREE.MeshLambertMaterial>()
   private forestryEntries = new Map<string, ForestryRenderEntry>()
+  private trophyEntries = new Map<string, ForestryRenderEntry>()
 
   private hemiLight: THREE.HemisphereLight
   private sunLight: THREE.DirectionalLight
@@ -329,6 +332,7 @@ export class World3DEngine {
     this.scene.add(this.machineGroup)
     this.scene.add(this.ocScreenGroup)
     this.scene.add(this.forestryGroup)
+    this.scene.add(this.trophyGroup)
     this.scene.add(this.playerGroup)
     this.scene.add(this.entityGroup)
 
@@ -370,6 +374,7 @@ export class World3DEngine {
         this.dirtyCoords.add(k)
       }
       this.syncForestryMachines()
+      this.syncTrophies()
       for (const entry of this.entityEntries.values()) {
         this.attachRealEntityModel(entry)
       }
@@ -494,6 +499,113 @@ export class World3DEngine {
         mountPart(rTpl, this.getModelMaterial(`forestry_${kind}_rtank.png`, 0.45))
         mountPart(pTpl, this.getModelMaterial(`forestry_${kind}_ptank.png`, 0.45))
       })
+    }
+  }
+
+  private syncTrophies() {
+    const active = new Map<string, TrophyInstance>()
+    for (const dec of this.decodedChunks.values()) {
+      for (const inst of dec.trophies) {
+        active.set(`${inst.x}:${inst.y}:${inst.z}`, inst)
+      }
+    }
+
+    for (const [k, entry] of this.trophyEntries.entries()) {
+      if (!active.has(k)) {
+        this.disposeGroup(entry.group)
+        this.trophyGroup.remove(entry.group)
+        this.trophyEntries.delete(k)
+      }
+    }
+
+    if (!this.httpBase) return
+
+    const shadowsOn = this.shaderMode !== "off"
+    for (const [k, inst] of active.entries()) {
+      const digest = `${inst.kind}:${inst.meta}:${inst.trophyType}:${inst.trophyRot}:${inst.trophyId || ""}`
+      const existing = this.trophyEntries.get(k)
+      if (existing && existing.digest === digest) continue
+      if (existing) {
+        this.disposeGroup(existing.group)
+        this.trophyGroup.remove(existing.group)
+        this.trophyEntries.delete(k)
+      }
+
+      const group = new THREE.Group()
+      group.position.set(inst.x + 0.5, inst.y + 0.5, inst.z + 0.5)
+      this.trophyGroup.add(group)
+      const entry: ForestryRenderEntry = { group, digest }
+      this.trophyEntries.set(k, entry)
+
+      if (inst.kind === "amazing") {
+        // Real AmazingTrophies trophy_pedestal.obj + trophy_pedestal.png!
+        group.rotation.y = (-inst.trophyRot * 22.5 * Math.PI) / 180
+        this.loadObjTemplate("trophy_pedestal.obj").then((tpl) => {
+          if (this.trophyEntries.get(k) !== entry || !tpl) return
+          const mat = this.getModelMaterial("trophy_pedestal.png", 0.1)
+          const clone = tpl.clone(true)
+          clone.traverse((c) => {
+            if (c instanceof THREE.Mesh) {
+              c.material = mat
+              c.castShadow = shadowsOn
+              c.receiveShadow = shadowsOn
+              c.userData.sharedGeometry = true
+            }
+          })
+          group.add(clone)
+        })
+      } else {
+        // Real TwilightForest Boss Head Trophy (.obj + .png)!
+        // meta: 1=floor (rot by trophyRot * 22.5°), 2=north wall (-Z), 3=south wall (+Z), 4=west wall (-X), 5=east wall (+X)
+        const dir = inst.meta & 7
+        if (dir === 2) {
+          group.position.z += 0.24
+          group.rotation.y = Math.PI
+        } else if (dir === 3) {
+          group.position.z -= 0.24
+          group.rotation.y = 0
+        } else if (dir === 4) {
+          group.position.x += 0.24
+          group.rotation.y = -Math.PI / 2
+        } else if (dir === 5) {
+          group.position.x -= 0.24
+          group.rotation.y = Math.PI / 2
+        } else {
+          group.position.y -= 0.45
+          group.rotation.y = (-inst.trophyRot * 22.5 * Math.PI) / 180
+        }
+        const tType = Math.max(0, Math.min(8, inst.trophyType ?? 0))
+        const objFile = `tf_trophy_${tType}.obj`
+        const pngFile = `tf_trophy_${tType}.png`
+        this.loadObjTemplate(objFile).then((tpl) => {
+          if (this.trophyEntries.get(k) !== entry || !tpl) return
+          const mat = this.getModelMaterial(pngFile, 0.1)
+          const clone = tpl.clone(true)
+          clone.traverse((c) => {
+            if (c instanceof THREE.Mesh) {
+              c.material = mat
+              c.castShadow = shadowsOn
+              c.receiveShadow = shadowsOn
+              c.userData.sharedGeometry = true
+            }
+          })
+          // Normalize boss head size nicely into ~0.72 blocks so Hydra/Naga/Lich/Ur-Ghast fit their block cleanly
+          const box = new THREE.Box3().setFromObject(clone)
+          const size = new THREE.Vector3()
+          box.getSize(size)
+          const maxDim = Math.max(0.01, size.x, size.y, size.z)
+          const targetSize = 0.72
+          const sc = Math.min(1.0, targetSize / maxDim)
+          clone.scale.setScalar(sc)
+          clone.updateMatrixWorld(true)
+          const box2 = new THREE.Box3().setFromObject(clone)
+          const center2 = new THREE.Vector3()
+          box2.getCenter(center2)
+          clone.position.sub(center2)
+          if (dir === 1) clone.position.y += (box2.max.y - box2.min.y) * 0.5
+          group.add(clone)
+        })
+      }
     }
   }
 
@@ -1235,9 +1347,10 @@ export class World3DEngine {
       }
     }
 
-    // 2b. Sync Live OpenComputers Multi-Block Screens & Real Forestry RenderMachine 3D Models
+    // 2b. Sync Live OpenComputers Multi-Block Screens, Forestry RenderMachine & Real Trophy 3D Models
     this.syncOcScreens(selectedDim, machines)
     this.syncForestryMachines()
+    this.syncTrophies()
 
     // 3. Sync Online Players
     const activePlayers = new Set<string>()
@@ -1764,6 +1877,7 @@ export class World3DEngine {
       this.disposeGroup(entry.group)
     }
     for (const entry of this.forestryEntries.values()) this.disposeGroup(entry.group)
+    for (const entry of this.trophyEntries.values()) this.disposeGroup(entry.group)
     for (const entry of this.playerEntries.values()) this.disposeGroup(entry.group)
     for (const entry of this.entityEntries.values()) this.disposeGroup(entry.group)
     for (const mat of this.modelMaterialCache.values()) {
