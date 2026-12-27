@@ -1650,10 +1650,18 @@ function buildModdedBlockRules(texIndex, existingRules, extraBlockIds) {
     for (let m = 0; m < 8; m++) blocks[`IC2:blockDoorAlloy:${m}`] = { all: ic2DoorBot }
     for (let m = 8; m < 16; m++) blocks[`IC2:blockDoorAlloy:${m}`] = { all: ic2DoorTop }
   }
-  const ic2Itnt = pick(["ic2"], [/^blockitnt$/i])
-  if (ic2Itnt) {
-    blocks["IC2:blockITNT"] = { all: ic2Itnt }
-    blocks["IC2:blockITNT:0"] = { all: ic2Itnt }
+  const ic2ItntTop = pick(["ic2"], [/^blockitnt_top$/i])
+  const ic2ItntBot = pick(["ic2"], [/^blockitnt_bottom$/i]) || ic2ItntTop
+  const ic2ItntSide = pick(["ic2"], [/^blockitnt_side$/i]) || ic2ItntTop
+  if (ic2ItntSide) {
+    blocks["IC2:blockITNT"] = { top: ic2ItntTop || ic2ItntSide, bottom: ic2ItntBot || ic2ItntSide, side: ic2ItntSide }
+    blocks["IC2:blockITNT:0"] = { top: ic2ItntTop || ic2ItntSide, bottom: ic2ItntBot || ic2ItntSide, side: ic2ItntSide }
+  }
+  const ic2NukeTop = pick(["ic2"], [/^blocknuke_top$/i])
+  const ic2NukeBot = pick(["ic2"], [/^blocknuke_bottom$/i]) || ic2NukeTop
+  const ic2NukeSide = pick(["ic2"], [/^blocknuke_side$/i]) || ic2NukeTop
+  if (ic2NukeSide) {
+    blocks["IC2:blockNuke"] = { top: ic2NukeTop || ic2NukeSide, bottom: ic2NukeBot || ic2NukeSide, side: ic2NukeSide }
   }
   const rcBoneBrick = pick(["railcraft"], [/^brick\.bleachedbone$/i])
   if (rcBoneBrick) blocks["Railcraft:brick.bleachedbone"] = { all: rcBoneBrick }
@@ -2215,6 +2223,45 @@ async function main() {
         continue
       }
 
+      // Slice IC2 6-face horizontal spritesheets (width == height * 6, e.g. blockITNT.png 96x16, blockNuke.png 192x32)
+      const ic2Strip = entry.name.match(/^assets\/ic2\/textures\/blocks\/(blockITNT|blockNuke)\.png$/i)
+      if (ic2Strip) {
+        try {
+          const rawPng = entry.readData()
+          const dec = rawPng ? decodePng(rawPng) : null
+          if (dec && dec.width === dec.height * 6) {
+            const base = ic2Strip[1].toLowerCase()
+            const fh = dec.height
+            const sliceFace = (faceIdx) => {
+              const out = new Uint8Array(TILE_SIZE * TILE_SIZE * 4)
+              const ox = faceIdx * fh
+              for (let y = 0; y < TILE_SIZE; y++) {
+                const sy = Math.min(fh - 1, Math.floor((y * fh) / TILE_SIZE))
+                for (let x = 0; x < TILE_SIZE; x++) {
+                  const sx = ox + Math.min(fh - 1, Math.floor((x * fh) / TILE_SIZE))
+                  const sO = (sy * dec.width + sx) * 4
+                  const dO = (y * TILE_SIZE + x) * 4
+                  out[dO] = dec.rgba[sO]
+                  out[dO + 1] = dec.rgba[sO + 1]
+                  out[dO + 2] = dec.rgba[sO + 2]
+                  out[dO + 3] = dec.rgba[sO + 3]
+                }
+              }
+              return out
+            }
+            // IC2 6-face strip order: 0=bottom, 1=top, 2=north/side, 3=south, 4=west, 5=east
+            const botRgba = sliceFace(0)
+            const topRgba = sliceFace(1)
+            const sideRgba = sliceFace(2)
+            texIndex.set(`ic2:${base}_bottom`, { rgba16: botRgba, ...analyzeTileAlpha(botRgba) })
+            texIndex.set(`ic2:${base}_top`, { rgba16: topRgba, ...analyzeTileAlpha(topRgba) })
+            texIndex.set(`ic2:${base}_side`, { rgba16: sideRgba, ...analyzeTileAlpha(sideRgba) })
+            parsedPngs += 3
+          }
+        } catch {}
+        continue
+      }
+
       const m = entry.name.match(/^assets\/([^/]+)\/textures\/blocks\/(.+)\.png$/i)
       if (!m) continue
       const domain = m[1].toLowerCase()
@@ -2392,6 +2439,7 @@ async function main() {
       k.startsWith("storagedrawers:") ||
       k.startsWith("ic2:blockdooralloy") ||
       k.startsWith("ic2:blockitnt") ||
+      k.startsWith("ic2:blocknuke") ||
       k.startsWith("railcraft:brick.bleachedbone") ||
       k.startsWith("malisisdoors:door_") ||
       k.startsWith("metalbarrels:") ||
