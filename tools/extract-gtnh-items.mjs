@@ -213,8 +213,10 @@ const KEEP_DOMAINS = new Set([
   "minecraft", "gregtech", "gtpp", "miscutils", "bartworks", "goodgenerator", "gtnhlanth", "tectech",
   "ic2", "appliedenergistics2", "ae2fc", "enderio", "forestry", "extrabees", "magicbees", "binnie", "gendustry",
   "thaumcraft", "thaumictinkerer", "botania", "tinker", "tconstruct", "railcraft", "buildcraftcore",
+  "buildcraftenergy", "buildcraftfactory", "buildcraftsilicon", "buildcrafttransport", "logisticspipes",
   "extrautilities", "opencomputers", "galacticraftcore", "galacticraftmars", "galacticraftasteroids",
   "galaxyspace", "etfuturum", "harvestcraft", "natura", "biomesoplenty", "twilightforest", "projectred",
+  "cropsnh", "witchery", "bibliocraft", "ironchest", "storagedrawers", "chisel", "openblocks",
 ])
 
 function main() {

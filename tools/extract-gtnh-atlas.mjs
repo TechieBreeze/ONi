@@ -1650,6 +1650,11 @@ function buildModdedBlockRules(texIndex, existingRules, extraBlockIds) {
     for (let m = 0; m < 8; m++) blocks[`IC2:blockDoorAlloy:${m}`] = { all: ic2DoorBot }
     for (let m = 8; m < 16; m++) blocks[`IC2:blockDoorAlloy:${m}`] = { all: ic2DoorTop }
   }
+  const ic2Itnt = pick(["ic2"], [/^blockitnt$/i])
+  if (ic2Itnt) {
+    blocks["IC2:blockITNT"] = { all: ic2Itnt }
+    blocks["IC2:blockITNT:0"] = { all: ic2Itnt }
+  }
   const rcBoneBrick = pick(["railcraft"], [/^brick\.bleachedbone$/i])
   if (rcBoneBrick) blocks["Railcraft:brick.bleachedbone"] = { all: rcBoneBrick }
   const malDoor = pick(["malisisdoors"], [/^door_factory$/i, /^door_iron_lower$/i])
@@ -2386,6 +2391,7 @@ async function main() {
       k.startsWith("tinker:") ||
       k.startsWith("storagedrawers:") ||
       k.startsWith("ic2:blockdooralloy") ||
+      k.startsWith("ic2:blockitnt") ||
       k.startsWith("railcraft:brick.bleachedbone") ||
       k.startsWith("malisisdoors:door_") ||
       k.startsWith("metalbarrels:") ||

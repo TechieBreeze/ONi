@@ -705,10 +705,10 @@ export class TextureAtlasManager {
    * Returns pixel rect `(x, y, w, h)` in `this.canvas` for a block's representative front/side face
    * (used to draw real block icons on StorageDrawers front faces!).
    */
-  public getBlockFacePixelRect(blockId: string): { x: number; y: number; w: number; h: number; tint: [number, number, number] } | null {
+  public getBlockFacePixelRect(blockId: string, faceIdx = 4): { x: number; y: number; w: number; h: number; tint: [number, number, number] } | null {
     const app = this.resolveBlock(blockId)
     if (!app) return null
-    const uv = app.faces[4] || app.faces[0]
+    const uv = app.faces[faceIdx] || app.faces[4] || app.faces[0]
     if (!uv || this.atlasWidth <= 0 || this.atlasHeight <= 0) return null
     const x = Math.round(uv.u0 * this.atlasWidth)
     const y = Math.round((1 - uv.v1) * this.atlasHeight)

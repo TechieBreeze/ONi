@@ -392,6 +392,8 @@ export class World3DEngine {
       }
       this.syncForestryMachines()
       this.syncTrophies()
+      this.syncCustomModels()
+      this.syncDrawerDisplays()
       for (const entry of this.entityEntries.values()) {
         this.attachRealEntityModel(entry)
       }
@@ -800,6 +802,16 @@ export class World3DEngine {
       const sk = ["skeleton", "wither", "zombie", "steve", "creeper"][dmg] || "zombie"
       return hit(`minecraft:skull_${sk}`)
     }
+    if (idLow.startsWith("cropsnh:materialleaf:")) {
+      const slug = (slot.name || "").toLowerCase().replace(/[^a-z0-9]/g, "")
+      const h = hit(`cropsnh:materialleaf/${slug}`) || hit(`cropsnh:materialleaf/${slug}.0`)
+      if (h) return h
+    }
+    if (idLow.startsWith("cropsnh:")) {
+      const rawName = parts[1] || ""
+      const h = hit(`cropsnh:${rawName}`)
+      if (h) return h
+    }
 
     const icon = (slot.icon || "").toLowerCase()
     if (icon) {
@@ -930,19 +942,31 @@ export class World3DEngine {
       let drewIcon = false
 
       if (s.isBlock) {
-        const rect = this.atlas.getBlockFacePixelRect(s.id)
-        if (rect) {
-          const tintHex =
-            rect.tint[0] < 0.99 || rect.tint[1] < 0.99 || rect.tint[2] < 0.99
-              ? `#${Math.round(rect.tint[0] * 255).toString(16).padStart(2, "0")}${Math.round(rect.tint[1] * 255).toString(16).padStart(2, "0")}${Math.round(rect.tint[2] * 255).toString(16).padStart(2, "0")}`
+        const topRect = this.atlas.getBlockFacePixelRect(s.id, 0)
+        const sideRect = this.atlas.getBlockFacePixelRect(s.id, 4)
+        if (sideRect) {
+          const toHex = (t: [number, number, number]) =>
+            t[0] < 0.99 || t[1] < 0.99 || t[2] < 0.99
+              ? `#${Math.round(t[0] * 255).toString(16).padStart(2, "0")}${Math.round(t[1] * 255).toString(16).padStart(2, "0")}${Math.round(t[2] * 255).toString(16).padStart(2, "0")}`
               : s.tint
-          // Draw crisp isometric-style shadowed block tile
-          ctx.fillStyle = "rgba(0,0,0,0.28)"
-          ctx.fillRect(ix + 2, iy + 2, box.iconSz, box.iconSz)
-          this.drawTintedSprite(ctx, blockAtlas, rect.x, rect.y, rect.w, rect.h, ix, iy, box.iconSz, box.iconSz, tintHex)
-          ctx.strokeStyle = "rgba(0,0,0,0.45)"
-          ctx.lineWidth = 1.5
-          ctx.strokeRect(ix, iy, box.iconSz, box.iconSz)
+          // Crisp 2.5D isometric mini-block cube (top + left + right faces from real atlas.png)
+          const half = box.iconSz * 0.44
+          const isoH = box.iconSz * 0.24
+          const cy = box.cy + 2
+          const drawFaceQuad = (
+            rect: { x: number; y: number; w: number; h: number; tint: [number, number, number] },
+            a: number, b: number, c: number, d: number, e: number, f: number,
+            shadeMul: number
+          ) => {
+            ctx.save()
+            ctx.transform(a, b, c, d, e, f)
+            const tHex = toHex([rect.tint[0] * shadeMul, rect.tint[1] * shadeMul, rect.tint[2] * shadeMul])
+            this.drawTintedSprite(ctx, blockAtlas, rect.x, rect.y, rect.w, rect.h, 0, 0, 1, 1, tHex)
+            ctx.restore()
+          }
+          drawFaceQuad(topRect || sideRect, half, isoH, -half, isoH, box.cx, cy - isoH * 2, 1.0)
+          drawFaceQuad(sideRect, half, isoH, 0, half * 1.05, box.cx - half, cy - isoH, 0.84)
+          drawFaceQuad(sideRect, half, -isoH, 0, half * 1.05, box.cx, cy, 0.68)
           drewIcon = true
         }
       } else {
@@ -966,20 +990,16 @@ export class World3DEngine {
       }
 
       if (!drewIcon) {
-        // Fallback crisp colored badge with short item name so no drawer is ever blank
-        ctx.fillStyle = s.tint || "#475569"
-        ctx.beginPath()
-        ctx.roundRect(ix + 2, iy + 2, box.iconSz - 4, box.iconSz - 4, 6)
-        ctx.fill()
-        ctx.strokeStyle = "rgba(255,255,255,0.45)"
-        ctx.lineWidth = 1.5
-        ctx.stroke()
-        const shortName = (s.name || s.id).replace(/§./g, "").trim().slice(0, 4)
-        ctx.font = `700 ${Math.max(10, Math.floor(box.iconSz * 0.34))}px system-ui, "Microsoft YaHei", sans-serif`
+        // Never draw fake homemade badges: show clean crisp item text label only if icon truly absent
+        const shortName = (s.name || s.id).replace(/§./g, "").trim().slice(0, 8)
+        ctx.font = `700 ${Math.max(10, Math.floor(box.iconSz * 0.26))}px system-ui, "Microsoft YaHei", sans-serif`
         ctx.textAlign = "center"
         ctx.textBaseline = "middle"
-        ctx.fillStyle = "#ffffff"
-        ctx.fillText(shortName, box.cx, box.cy, box.iconSz - 6)
+        ctx.strokeStyle = "rgba(0, 0, 0, 0.85)"
+        ctx.lineWidth = 3
+        ctx.strokeText(shortName, box.cx, box.cy, box.iconSz + 10)
+        ctx.fillStyle = "#f8fafc"
+        ctx.fillText(shortName, box.cx, box.cy, box.iconSz + 10)
       }
 
       // Draw crisp item count badge
@@ -1013,7 +1033,7 @@ export class World3DEngine {
       }
     }
     for (const [k, inst] of active.entries()) {
-      const digest = `${inst.facing}:${inst.drawerCount}:${inst.isCustomFrame ? 1 : 0}:${this.itemAtlasLoaded ? 1 : 0}:${inst.slots.map((s) => `${s.slot}:${s.id}:${s.count}:${s.tint || ""}`).join("|")}`
+      const digest = `${inst.facing}:${inst.drawerCount}:${inst.isCustomFrame ? 1 : 0}:${this.atlas.status.isRealAtlas ? 1 : 0}:${this.itemAtlasLoaded ? 1 : 0}:${inst.slots.map((s) => `${s.slot}:${s.id}:${s.count}:${s.tint || ""}`).join("|")}`
       const existing = this.drawerDisplayEntries.get(k)
       if (existing && existing.digest === digest) continue
       if (existing) {
