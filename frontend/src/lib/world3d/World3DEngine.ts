@@ -209,6 +209,7 @@ export class World3DEngine {
   private atlas: TextureAtlasManager
   private opaqueMat: THREE.MeshLambertMaterial
   private cutoutMat: THREE.MeshLambertMaterial
+  private cutoutDoubleMat: THREE.MeshLambertMaterial
   private transparentMat: THREE.MeshLambertMaterial
 
   private currentDim = 0
@@ -296,13 +297,20 @@ export class World3DEngine {
     this.scene.add(this.sunLight)
     this.scene.add(this.sunLight.target)
 
-    // Texture Atlas + 3-layer materials
+    // Texture Atlas + 4-layer materials (FrontSide-only for solid glass/tanks/cutouts so back faces never bleed through!)
     this.atlas = new TextureAtlasManager()
     this.opaqueMat = new THREE.MeshLambertMaterial({
       map: this.atlas.texture,
       vertexColors: true,
+      side: THREE.FrontSide,
     })
     this.cutoutMat = new THREE.MeshLambertMaterial({
+      map: this.atlas.texture,
+      vertexColors: true,
+      alphaTest: 0.45,
+      side: THREE.FrontSide,
+    })
+    this.cutoutDoubleMat = new THREE.MeshLambertMaterial({
       map: this.atlas.texture,
       vertexColors: true,
       alphaTest: 0.45,
@@ -314,7 +322,7 @@ export class World3DEngine {
       transparent: true,
       opacity: 0.72,
       depthWrite: false,
-      side: THREE.DoubleSide,
+      side: THREE.FrontSide,
     })
 
     this.scene.add(this.worldGroup)
@@ -349,9 +357,11 @@ export class World3DEngine {
     if (ok) {
       this.opaqueMat.map = this.atlas.texture
       this.cutoutMat.map = this.atlas.texture
+      this.cutoutDoubleMat.map = this.atlas.texture
       this.transparentMat.map = this.atlas.texture
       this.opaqueMat.needsUpdate = true
       this.cutoutMat.needsUpdate = true
+      this.cutoutDoubleMat.needsUpdate = true
       this.transparentMat.needsUpdate = true
 
       // Re-decode all cached subchunks with real texture UVs and re-mesh
@@ -1406,8 +1416,9 @@ export class World3DEngine {
       container.updateMatrixWorld(true)
       const box = new THREE.Box3().setFromObject(container)
       if (Number.isFinite(box.min.y)) {
-        // Align model bottom cleanly to the rocket's launch pad contact height
-        container.position.y -= box.min.y + 0.5
+        // Galacticraft EntitySpaceshipBase posY sits 1.5 blocks above the Launch Pad top surface (e.g. pad y=29 -> top 29.4, rocket y=30.9)
+        const padOffset = e.kind === "buggy" || e.kind === "lander" ? 0 : 1.5
+        container.position.y -= box.min.y + padOffset
       }
       entry.modelRoot.add(container)
     })
@@ -1548,6 +1559,12 @@ export class World3DEngine {
         mesh.receiveShadow = shadowsOn
         group.add(mesh)
       }
+      if (built.cutoutDouble) {
+        const mesh = new THREE.Mesh(built.cutoutDouble, this.cutoutDoubleMat)
+        mesh.castShadow = shadowsOn
+        mesh.receiveShadow = shadowsOn
+        group.add(mesh)
+      }
       if (built.transparent) {
         const mesh = new THREE.Mesh(built.transparent, this.transparentMat)
         mesh.renderOrder = 2
@@ -1569,6 +1586,7 @@ export class World3DEngine {
     const sharedMats = new Set<THREE.Material>([
       this.opaqueMat,
       this.cutoutMat,
+      this.cutoutDoubleMat,
       this.transparentMat,
       ...this.modelMaterialCache.values(),
     ])
@@ -1757,6 +1775,7 @@ export class World3DEngine {
     ;(this.skyDome.mesh.material as THREE.Material).dispose()
     this.opaqueMat.dispose()
     this.cutoutMat.dispose()
+    this.cutoutDoubleMat.dispose()
     this.transparentMat.dispose()
     this.atlas.dispose()
     this.renderer.dispose()

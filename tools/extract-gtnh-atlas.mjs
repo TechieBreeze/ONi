@@ -1586,7 +1586,7 @@ function parseArgs(argv) {
     out: path.resolve(process.cwd(), "backend/data/world"),
     snapshot: "",
     token: "",
-    maxTiles: 8500,
+    maxTiles: 9200,
     includeResourcePacks: false,
   }
   for (let i = 2; i < argv.length; i++) {
@@ -1657,7 +1657,37 @@ async function main() {
       continue
     }
 
+    const ctmCoilsRaw = new Map() // coilName -> { 0?: rgba16, 1?: rgba16 }
+    const ctmGlassRaw = new Map() // glassKey -> { 0..3: rgba16 }
     for (const entry of entries) {
+      // Collect real Angelica Connected Glass (mcpatcher/ctm/glass & stained_glass)
+      const gm = entry.name.match(/^assets\/minecraft\/mcpatcher\/ctm\/(glass|stained_glass\/[^/]+)\/([0-3])\.png$/i)
+      if (gm) {
+        try {
+          const rawPng = entry.readData()
+          const dec = rawPng ? decodePng(rawPng) : null
+          if (dec) {
+            const gKey = gm[1].toLowerCase()
+            if (!ctmGlassRaw.has(gKey)) ctmGlassRaw.set(gKey, {})
+            ctmGlassRaw.get(gKey)[Number(gm[2])] = normalizeToTile16(dec, 0)
+          }
+        } catch {}
+        continue
+      }
+      // Collect real GT5u Connected Heating Coils (mcpatcher/ctm/coils/<name>/{0,1}.png)
+      const cmCoil = entry.name.match(/^assets\/gregtech\/mcpatcher\/ctm\/coils\/([^/]+)\/([01])\.png$/i)
+      if (cmCoil) {
+        try {
+          const rawPng = entry.readData()
+          const dec = rawPng ? decodePng(rawPng) : null
+          if (dec) {
+            const cName = cmCoil[1].toLowerCase()
+            if (!ctmCoilsRaw.has(cName)) ctmCoilsRaw.set(cName, {})
+            ctmCoilsRaw.get(cName)[Number(cmCoil[2])] = normalizeToTile16(dec, 0)
+          }
+        } catch {}
+        continue
+      }
       // Also composite authentic 16x16 Vanilla Chest faces from 64x64 entity sheets (normal/trapped/ender)!
       const cm = entry.name.match(/^assets\/minecraft\/textures\/entity\/chest\/(normal|trapped|ender)\.png$/i)
       if (cm) {
@@ -1756,6 +1786,47 @@ async function main() {
         skippedPngs++
       }
     }
+
+    // Compose 16-state OptiFine method=compact CTM tiles for any real Angelica glass / GT coils found in this JAR
+    const composeCompact16 = (prefix, t0, t1, t2, t3) => {
+      for (let mask = 0; mask < 16; mask++) {
+        const up = (mask & 1) !== 0
+        const right = (mask & 2) !== 0
+        const down = (mask & 4) !== 0
+        const left = (mask & 8) !== 0
+        const out = new Uint8Array(TILE_SIZE * TILE_SIZE * 4)
+        const pickSrc = (vert, horiz) => (!vert && !horiz ? t0 : vert && horiz ? t1 : !vert && horiz ? t2 : t3)
+        const qTL = pickSrc(up, left)
+        const qTR = pickSrc(up, right)
+        const qBL = pickSrc(down, left)
+        const qBR = pickSrc(down, right)
+        for (let y = 0; y < 16; y++) {
+          for (let x = 0; x < 16; x++) {
+            const src = y < 8 ? (x < 8 ? qTL : qTR) : (x < 8 ? qBL : qBR)
+            const o = (y * 16 + x) * 4
+            out[o] = src[o]; out[o + 1] = src[o + 1]; out[o + 2] = src[o + 2]; out[o + 3] = src[o + 3]
+          }
+        }
+        texIndex.set(`${prefix}:${mask}`, { rgba16: out, ...analyzeTileAlpha(out) })
+        parsedPngs++
+      }
+    }
+    for (const [gKey, tiles] of ctmGlassRaw.entries()) {
+      if (tiles[0] && tiles[1] && tiles[2] && tiles[3]) {
+        composeCompact16(`ctm:minecraft:${gKey}`, tiles[0], tiles[1], tiles[2], tiles[3])
+      }
+    }
+    const COIL_META_MAP = {
+      cupronickel: 0, kanthal: 1, nichrome: 2, tpv: 3, hssg: 4,
+      naq: 5, naqalloy: 6, hsss: 7, trinium: 8, electrumflux: 9,
+      awakened: 10, infinity: 11, hypogen: 12, eternal: 13,
+    }
+    for (const [cName, tiles] of ctmCoilsRaw.entries()) {
+      if (tiles[0] && tiles[1] && COIL_META_MAP[cName] !== undefined) {
+        // GT5u coil.properties uses method=compact, tiles=0 1 1 0 1 (t0=0, t1=1, t2=1, t3=0)
+        composeCompact16(`ctm:gregtech:coil_${COIL_META_MAP[cName]}`, tiles[0], tiles[1], tiles[1], tiles[0])
+      }
+    }
   }
 
   console.log(`[Atlas] Decoded ${parsedPngs} real block textures (skipped ${skippedPngs} unsupported/corrupt).`)
@@ -1814,6 +1885,7 @@ async function main() {
   // Always pack ALL GT5u / GTNH addon iconset + basicmachines overlays + Forestry + OpenComputers + EnderIO conduits + LogisticsPipes + CropsNH + IronChest + Vanilla Chests!
   for (const k of texIndex.keys()) {
     const mustKeep =
+      k.startsWith("ctm:") ||
       (k.includes(":iconsets/") && !k.includes("_glow")) ||
       (k.startsWith("gregtech:basicmachines/") && !k.includes("_glow")) ||
       k.startsWith("gregtech:materialicons/none/") ||

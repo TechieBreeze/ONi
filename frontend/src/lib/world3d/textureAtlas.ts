@@ -757,7 +757,91 @@ export class TextureAtlasManager {
   }
 
   /**
+   * Returns true if this block supports real Connected Textures (CTM):
+   * - EnderIO Reservoir (real reservoirMb* connected textures)
+   * - Minecraft Glass & Stained Glass (real Angelica CTM glass)
+   * - GT5u Heating Coils gt.blockcasings5:0..13 (real GT5u CTM coils)
+   */
+  public hasCtm(blockId: string): boolean {
+    const { base } = parseBlockMeta(blockId)
+    const lower = base.toLowerCase()
+    return (
+      lower === "enderio:blockreservoir" ||
+      lower === "minecraft:glass" ||
+      lower === "minecraft:stained_glass" ||
+      lower === "gregtech:gt.blockcasings5"
+    )
+  }
+
+  /**
+   * Resolves a real Connected Texture (CTM) tile UV given the 4 co-planar neighbors
+   * `(up, right, down, left)` in face UV space.
+   */
+  public getConnectedFaceUv(
+    blockId: string,
+    up: boolean,
+    right: boolean,
+    down: boolean,
+    left: boolean
+  ): FaceUV | null {
+    const { base, meta } = parseBlockMeta(blockId)
+    const lower = base.toLowerCase()
+
+    if (lower === "enderio:blockreservoir") {
+      let key = "enderio:reservoir"
+      if (right && down && !up && !left) key = "enderio:reservoirmbtl"
+      else if (left && down && !up && !right) key = "enderio:reservoirmbtr"
+      else if (right && up && !down && !left) key = "enderio:reservoirmbbl"
+      else if (left && up && !down && !right) key = "enderio:reservoirmbbr"
+      else if (!up && down && left && right) key = "enderio:reservoirmbt"
+      else if (up && !down && left && right) key = "enderio:reservoirmbb"
+      else if (up && down && !left && right) key = "enderio:reservoirmbl"
+      else if (up && down && left && !right) key = "enderio:reservoirmbr"
+      else if (right && !left && !up && !down) key = "enderio:reservoirmbl"
+      else if (left && !right && !up && !down) key = "enderio:reservoirmbr"
+      else if (down && !up && !left && !right) key = "enderio:reservoirmbt"
+      else if (up && !down && !left && !right) key = "enderio:reservoirmbb"
+      const c = this.remoteTileCoords.get(key)
+      return c ? this.rectToUv(c[0], c[1], [1, 1, 1]) : null
+    }
+
+    const mask = (up ? 1 : 0) | (right ? 2 : 0) | (down ? 4 : 0) | (left ? 8 : 0)
+
+    if (lower === "minecraft:glass") {
+      const c = this.remoteTileCoords.get(`ctm:minecraft:glass:${mask}`)
+      return c ? this.rectToUv(c[0], c[1], [1, 1, 1]) : null
+    }
+
+    if (lower === "minecraft:stained_glass") {
+      const glassColors = [
+        "white", "orange", "magenta", "light_blue", "yellow", "lime", "pink", "gray",
+        "light_gray", "cyan", "purple", "blue", "brown", "green", "red", "black",
+      ]
+      const cname = glassColors[meta & 15] || "white"
+      const c = this.remoteTileCoords.get(`ctm:minecraft:stained_glass/glass_${cname}:${mask}`)
+      return c ? this.rectToUv(c[0], c[1], [1, 1, 1]) : null
+    }
+
+    if (lower === "gregtech:gt.blockcasings5") {
+      const c = this.remoteTileCoords.get(`ctm:gregtech:coil_${meta}:${mask}`)
+      return c ? this.rectToUv(c[0], c[1], [1, 1, 1]) : null
+    }
+
+    return null
+  }
+
+  /**
+   * Returns real BuildCraft stacked tank side UV (`buildcraftfactory:tankblock/side_stacked`).
+   */
+  public getBuildCraftStackedTankSideUv(): FaceUV | null {
+    const c = this.remoteTileCoords.get("buildcraftfactory:tankblock/side_stacked")
+    return c ? this.rectToUv(c[0], c[1], [1, 1, 1]) : null
+  }
+
+  /**
    * Returns real GT5u pipe/wire/cable or LogisticsPipes/OC Cable side texture UV!
+   * Note: LogisticsPipes `new_texture/*.png` are 18x18 overlay masks; the actual complete 16x16
+   * rendered textures live under `logisticspipes:pipes/overlay_gen/<subpath>/powered-pipe`!
    * Note: GT5u `insulation_full` is a grayscale mask modulated by `Dyes.CABLE_INSULATION` (#3c4048 dark rubber)
    * or the spray-paint dye color — NEVER white [1,1,1]!
    */
@@ -769,13 +853,23 @@ export class TextureAtlasManager {
     pipeTex?: string
   ): FaceUV {
     if (pipeTex) {
+      // Automatically map `i:logisticspipes:pipes/new_texture/<subpath>` -> real pre-rendered `overlay_gen/<subpath>/powered-pipe`!
+      const lpMatch = pipeTex.toLowerCase().match(/^i:logisticspipes:pipes\/new_texture\/(.+)$/)
+      if (lpMatch) {
+        const sub = lpMatch[1]
+        const genCoord =
+          this.remoteTileCoords.get(`logisticspipes:pipes/overlay_gen/${sub}/powered-pipe`) ||
+          this.remoteTileCoords.get(`logisticspipes:pipes/overlay_gen/${sub}/un-powered-pipe`) ||
+          this.remoteTileCoords.get(`logisticspipes:pipes/overlay_gen/${sub}/un-overlayed`)
+        if (genCoord) return this.rectToUv(genCoord[0], genCoord[1], [1, 1, 1])
+      }
       const resolved = this.resolveGtLayer(pipeTex, 4)
       if (resolved) return resolved.uv
     }
     if (pipeKind === "logistics") {
       const lpCoord =
-        this.remoteTileCoords.get("logisticspipes:pipes/new_texture/basic") ||
-        this.remoteTileCoords.get("logisticspipes:pipes/pipemodel")
+        this.remoteTileCoords.get("logisticspipes:pipes/overlay_gen/basic/powered-pipe") ||
+        this.remoteTileCoords.get("logisticspipes:pipes/overlay_gen/basic/un-overlayed")
       if (lpCoord) return this.rectToUv(lpCoord[0], lpCoord[1], [1, 1, 1])
     }
     if (pipeKind === "oc_cable") {

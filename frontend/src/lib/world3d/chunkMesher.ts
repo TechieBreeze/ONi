@@ -169,6 +169,7 @@ export function decodeSubChunk(
 export interface BuiltSubChunkGeometry {
   opaque: THREE.BufferGeometry | null
   cutout: THREE.BufferGeometry | null
+  cutoutDouble: THREE.BufferGeometry | null
   transparent: THREE.BufferGeometry | null
   solidCount: number
 }
@@ -368,7 +369,8 @@ function emitPipeByMask(
   connMask: number,
   thickness: number,
   openUv?: FaceUV,
-  withCollars = false
+  withCollars = false,
+  fullUv = true
 ) {
   const half = Math.max(0.08, Math.min(0.42, thickness * 0.5))
   const lo = 0.5 - half
@@ -396,9 +398,9 @@ function emitPipeByMask(
       connMask === 0 || connMask === 4 ? openUv : uv, // +Z open if standalone or connected solely to -Z
       connMask === 0 || connMask === 8 ? openUv : uv, // -Z open if standalone or connected solely to +Z
     ]
-    emitSubBoxFaces(buf, coreFaces, false, wx, wy, wz, lo, lo, lo, hi, hi, hi, true, coreSkip)
+    emitSubBoxFaces(buf, coreFaces, false, wx, wy, wz, lo, lo, lo, hi, hi, hi, fullUv, coreSkip)
   } else {
-    emitUniformBox(buf, uv, false, wx, wy, wz, lo, lo, lo, hi, hi, hi, true, coreSkip)
+    emitUniformBox(buf, uv, false, wx, wy, wz, lo, lo, lo, hi, hi, hi, fullUv, coreSkip)
   }
 
   const cLo = Math.max(0.02, lo - 0.022)
@@ -406,27 +408,27 @@ function emitPipeByMask(
   const cT = 0.042
 
   if ((connMask & 1) !== 0) {
-    emitUniformBox(buf, uv, false, wx, wy, wz, lo, 0, lo, hi, lo, hi, true, (1 << 0) | (1 << 1))
+    emitUniformBox(buf, uv, false, wx, wy, wz, lo, 0, lo, hi, lo, hi, fullUv, (1 << 0) | (1 << 1))
     if (withCollars) emitUniformBox(buf, uv, false, wx, wy, wz, cLo, 0, cLo, cHi, cT, cHi, true)
   }
   if ((connMask & 2) !== 0) {
-    emitUniformBox(buf, uv, false, wx, wy, wz, lo, hi, lo, hi, 1, hi, true, (1 << 0) | (1 << 1))
+    emitUniformBox(buf, uv, false, wx, wy, wz, lo, hi, lo, hi, 1, hi, fullUv, (1 << 0) | (1 << 1))
     if (withCollars) emitUniformBox(buf, uv, false, wx, wy, wz, cLo, 1 - cT, cLo, cHi, 1, cHi, true)
   }
   if ((connMask & 4) !== 0) {
-    emitUniformBox(buf, uv, false, wx, wy, wz, lo, lo, 0, hi, hi, lo, true, (1 << 4) | (1 << 5))
+    emitUniformBox(buf, uv, false, wx, wy, wz, lo, lo, 0, hi, hi, lo, fullUv, (1 << 4) | (1 << 5))
     if (withCollars) emitUniformBox(buf, uv, false, wx, wy, wz, cLo, cLo, 0, cHi, cHi, cT, true)
   }
   if ((connMask & 8) !== 0) {
-    emitUniformBox(buf, uv, false, wx, wy, wz, lo, lo, hi, hi, hi, 1, true, (1 << 4) | (1 << 5))
+    emitUniformBox(buf, uv, false, wx, wy, wz, lo, lo, hi, hi, hi, 1, fullUv, (1 << 4) | (1 << 5))
     if (withCollars) emitUniformBox(buf, uv, false, wx, wy, wz, cLo, cLo, 1 - cT, cHi, cHi, 1, true)
   }
   if ((connMask & 16) !== 0) {
-    emitUniformBox(buf, uv, false, wx, wy, wz, 0, lo, lo, lo, hi, hi, true, (1 << 2) | (1 << 3))
+    emitUniformBox(buf, uv, false, wx, wy, wz, 0, lo, lo, lo, hi, hi, fullUv, (1 << 2) | (1 << 3))
     if (withCollars) emitUniformBox(buf, uv, false, wx, wy, wz, 0, cLo, cLo, cT, cHi, cHi, true)
   }
   if ((connMask & 32) !== 0) {
-    emitUniformBox(buf, uv, false, wx, wy, wz, hi, lo, lo, 1, hi, hi, true, (1 << 2) | (1 << 3))
+    emitUniformBox(buf, uv, false, wx, wy, wz, hi, lo, lo, 1, hi, hi, fullUv, (1 << 2) | (1 << 3))
     if (withCollars) emitUniformBox(buf, uv, false, wx, wy, wz, 1 - cT, cLo, cLo, 1, cHi, cHi, true)
   }
 }
@@ -761,12 +763,19 @@ export function buildSubChunkGeometry(
 
   const opBuf = newBuffers()
   const cutBuf = newBuffers()
+  const cutDoubleBuf = newBuffers()
   const trBuf = newBuffers()
 
   const baseX = cx * 16
   const baseY = cy * 16
   const baseZ = cz * 16
   let solidCount = 0
+
+  const isSameCtmBlock = (idA: string, idB: string): boolean => {
+    if (idA === idB) return true
+    if (idA.startsWith("EnderIO:blockReservoir") && idB.startsWith("EnderIO:blockReservoir")) return true
+    return false
+  }
 
   const emitCulledCube = (
     buf: MeshBuffers,
@@ -782,6 +791,15 @@ export function buildSubChunkGeometry(
     wz: number,
     topUvRotSteps = 0
   ) => {
+    const lowerSelf = selfId.toLowerCase()
+    const isGlassLike =
+      layer === "transparent" ||
+      (layer === "cutout" &&
+        !lowerSelf.includes("leaves") &&
+        !lowerSelf.includes("frame") &&
+        !lowerSelf.includes("grate"))
+    const useCtm = atlas.hasCtm(selfId)
+
     for (let f = 0; f < 6; f++) {
       const face = FACES[f]
       const nx = x + face.dir[0]
@@ -795,12 +813,20 @@ export function buildSubChunkGeometry(
           (neighbor.tv.type === "eio_conduit" && Boolean(neighbor.tv.facade))
         : Boolean(neighbor.app && neighbor.app.occludes)
 
-      if (neighborOccludes && layer !== "cutout") continue
-      if (layer === "transparent" && neighbor.app?.layer === "transparent" && neighbor.id === selfId) {
+      if (neighborOccludes && (layer !== "cutout" || isGlassLike)) continue
+      if (isGlassLike && isSameCtmBlock(selfId, neighbor.id)) {
         continue
       }
 
-      const uv = faces[f]
+      let uv = faces[f]
+      if (useCtm) {
+        const upSame = isSameCtmBlock(selfId, getBlockAtLocal(x + face.vAxis[0], y + face.vAxis[1], z + face.vAxis[2]).id)
+        const dnSame = isSameCtmBlock(selfId, getBlockAtLocal(x - face.vAxis[0], y - face.vAxis[1], z - face.vAxis[2]).id)
+        const rtSame = isSameCtmBlock(selfId, getBlockAtLocal(x + face.uAxis[0], y + face.uAxis[1], z + face.uAxis[2]).id)
+        const lfSame = isSameCtmBlock(selfId, getBlockAtLocal(x - face.uAxis[0], y - face.uAxis[1], z - face.uAxis[2]).id)
+        const ctmUv = atlas.getConnectedFaceUv(selfId, upSame, rtSame, dnSame, lfSame)
+        if (ctmUv) uv = ctmUv
+      }
       const vStart = buf.pos.length / 3
       const baseShade = emissive ? Math.min(1.18, face.shade + 0.25) : face.shade
 
@@ -971,9 +997,10 @@ export function buildSubChunkGeometry(
               wy,
               wz,
               tv.connMask ?? 0,
-              thickness,
+              isLogistics ? 0.5 : thickness,
               openUv,
-              isHollowPipe || isLogistics
+              isHollowPipe,
+              !isLogistics
             )
             continue
           }
@@ -998,11 +1025,11 @@ export function buildSubChunkGeometry(
                 emitUniformBox(opBuf, stakeUv, false, wx, wy, wz, 0.84 - st, 0, 0.16, 0.84, 0.62, 0.16 + st)
                 emitUniformBox(opBuf, stakeUv, false, wx, wy, wz, 0.16, 0, 0.84 - st, 0.16 + st, 0.62, 0.84)
                 emitUniformBox(opBuf, stakeUv, false, wx, wy, wz, 0.84 - st, 0, 0.84 - st, 0.84, 0.62, 0.84)
-                emitCropHashGrid(cutBuf, plantLayer.uv, plantLayer.glow, wx, wy, wz, 0.26, 0.96)
+                emitCropHashGrid(cutDoubleBuf, plantLayer.uv, plantLayer.glow, wx, wy, wz, 0.26, 0.96)
               } else if (rawLayers.length > 0) {
                 // Empty crop sticks: render real cropSticks texture cleanly on '#' perimeter
                 const sticks = atlas.resolveGtLayer(rawLayers[0], 4)
-                if (sticks) emitCropHashGrid(cutBuf, sticks.uv, false, wx, wy, wz, 0.22, 0.65)
+                if (sticks) emitCropHashGrid(cutDoubleBuf, sticks.uv, false, wx, wy, wz, 0.22, 0.65)
               }
               continue
             }
@@ -1052,12 +1079,12 @@ export function buildSubChunkGeometry(
         if (app.shape !== "cube") {
           switch (app.shape) {
             case "cross":
-              emitCrossBillboard(cutBuf, app, wx, wy, wz)
+              emitCrossBillboard(cutDoubleBuf, app, wx, wy, wz)
               break
 
             case "berry_bush": {
               const pad = app.meta < 4 ? 0.25 : app.meta < 8 ? 0.125 : 0.0
-              emitSubBoxFaces(cutBuf, app.faces, false, wx, wy, wz, pad, 0, pad, 1 - pad, 1 - pad, 1 - pad)
+              emitSubBoxFaces(cutDoubleBuf, app.faces, false, wx, wy, wz, pad, 0, pad, 1 - pad, 1 - pad, 1 - pad)
               break
             }
 
@@ -1099,10 +1126,10 @@ export function buildSubChunkGeometry(
               // 4 = facing west (-X), attached to +X wall; 5 = facing east (+X), attached to -X wall.
               const t = 0.05
               const m = app.meta & 7
-              if (m === 2) emitSubBoxFaces(cutBuf, app.faces, false, wx, wy, wz, 0, 0, 1 - t, 1, 1, 1)
-              else if (m === 3) emitSubBoxFaces(cutBuf, app.faces, false, wx, wy, wz, 0, 0, 0, 1, 1, t)
-              else if (m === 4) emitSubBoxFaces(cutBuf, app.faces, false, wx, wy, wz, 1 - t, 0, 0, 1, 1, 1)
-              else emitSubBoxFaces(cutBuf, app.faces, false, wx, wy, wz, 0, 0, 0, t, 1, 1)
+              if (m === 2) emitSubBoxFaces(cutDoubleBuf, app.faces, false, wx, wy, wz, 0, 0, 1 - t, 1, 1, 1)
+              else if (m === 3) emitSubBoxFaces(cutDoubleBuf, app.faces, false, wx, wy, wz, 0, 0, 0, 1, 1, t)
+              else if (m === 4) emitSubBoxFaces(cutDoubleBuf, app.faces, false, wx, wy, wz, 1 - t, 0, 0, 1, 1, 1)
+              else emitSubBoxFaces(cutDoubleBuf, app.faces, false, wx, wy, wz, 0, 0, 0, t, 1, 1)
               break
             }
 
@@ -1110,11 +1137,11 @@ export function buildSubChunkGeometry(
               const t = 0.05
               const m = app.meta
               let placed = false
-              if ((m & 1) !== 0) { emitSubBoxFaces(cutBuf, app.faces, false, wx, wy, wz, 0, 0, 1 - t, 1, 1, 1); placed = true }
-              if ((m & 2) !== 0) { emitSubBoxFaces(cutBuf, app.faces, false, wx, wy, wz, 0, 0, 0, t, 1, 1); placed = true }
-              if ((m & 4) !== 0) { emitSubBoxFaces(cutBuf, app.faces, false, wx, wy, wz, 0, 0, 0, 1, 1, t); placed = true }
-              if ((m & 8) !== 0) { emitSubBoxFaces(cutBuf, app.faces, false, wx, wy, wz, 1 - t, 0, 0, 1, 1, 1); placed = true }
-              if (!placed) emitSubBoxFaces(cutBuf, app.faces, false, wx, wy, wz, 0, 0, 0, 1, 1, t)
+              if ((m & 1) !== 0) { emitSubBoxFaces(cutDoubleBuf, app.faces, false, wx, wy, wz, 0, 0, 1 - t, 1, 1, 1); placed = true }
+              if ((m & 2) !== 0) { emitSubBoxFaces(cutDoubleBuf, app.faces, false, wx, wy, wz, 0, 0, 0, t, 1, 1); placed = true }
+              if ((m & 4) !== 0) { emitSubBoxFaces(cutDoubleBuf, app.faces, false, wx, wy, wz, 0, 0, 0, 1, 1, t); placed = true }
+              if ((m & 8) !== 0) { emitSubBoxFaces(cutDoubleBuf, app.faces, false, wx, wy, wz, 1 - t, 0, 0, 1, 1, 1); placed = true }
+              if (!placed) emitSubBoxFaces(cutDoubleBuf, app.faces, false, wx, wy, wz, 0, 0, 0, 1, 1, t)
               break
             }
 
@@ -1169,11 +1196,21 @@ export function buildSubChunkGeometry(
               break
 
             case "tank": {
-              // Real BuildCraft BlockTank bounds (0.125..0.875 XZ, 0..1 Y), culling internal top/bottom seams when stacked!
+              // Real BuildCraft BlockTank bounds (0.125..0.875 XZ, 0..1 Y) with exact cropped UVs (fullUv=false!)
+              // matching the 2px transparent border in BuildCraft's tankBlock/side.png & topbottom.png!
+              const hasAbove = getBlockAtLocal(x, y + 1, z).app?.shape === "tank"
+              const hasBelow = getBlockAtLocal(x, y - 1, z).app?.shape === "tank"
               let skip = 0
-              if (getBlockAtLocal(x, y + 1, z).app?.shape === "tank") skip |= 1 << 0
-              if (getBlockAtLocal(x, y - 1, z).app?.shape === "tank") skip |= 1 << 1
-              emitSubBoxFaces(cutBuf, app.faces, false, wx, wy, wz, 0.125, 0, 0.125, 0.875, 1, 0.875, true, skip)
+              if (hasAbove) skip |= 1 << 0
+              if (hasBelow) skip |= 1 << 1
+              let tankFaces = app.faces
+              if (hasBelow) {
+                const stackedSide = atlas.getBuildCraftStackedTankSideUv()
+                if (stackedSide) {
+                  tankFaces = [app.faces[0], app.faces[1], stackedSide, stackedSide, stackedSide, stackedSide]
+                }
+              }
+              emitSubBoxFaces(cutBuf, tankFaces, false, wx, wy, wz, 0.125, 0, 0.125, 0.875, 1, 0.875, false, skip)
               break
             }
 
@@ -1210,6 +1247,7 @@ export function buildSubChunkGeometry(
   return {
     opaque: finalizeGeometry(opBuf),
     cutout: finalizeGeometry(cutBuf),
+    cutoutDouble: finalizeGeometry(cutDoubleBuf),
     transparent: finalizeGeometry(trBuf),
     solidCount,
   }
