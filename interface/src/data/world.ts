@@ -43,6 +43,8 @@ export interface WorldTileVisual {
     cross?: boolean
     /** True when te_faces should render as an inset 3D chest box with front latch (e.g. IronChest) */
     chest?: boolean
+    /** Optional non-full custom 3D model hint (e.g. "forestry_machine", "launch_pad", "nasa_workbench") */
+    model?: "forestry_machine" | "launch_pad" | "nasa_workbench"
     /** Optional GT/Logistics/OC pipe sub-kind for authentic collars, glass frames, and open ends */
     pipeKind?: "item" | "fluid" | "cable" | "logistics" | "oc_cable"
     /** GT tier: -2=Steel, -1=Bronze, 0=ULV, 1=LV, 2=MV, 3=HV, 4=EV, 5=IV, 6=LuV, 7=ZPM, 8=UV */
@@ -137,11 +139,32 @@ export interface WorldPlayer {
     updatedAt: number
 }
 
+export interface WorldEntity {
+    id: string
+    /** "rocket" | "cargo_rocket" | "lander" | "buggy" */
+    kind: string
+    name: string
+    dim: number
+    x: number
+    y: number
+    z: number
+    yaw: number
+    pitch: number
+    /** Rocket tier 1..8 (0 for non-tiered entities) */
+    tier?: number
+    /** Galacticraft launchPhase: 0=unignited on pad, 1=ignited countdown, 2=launched */
+    launchPhase?: number
+    fuel?: number
+    maxFuel?: number
+    updatedAt: number
+}
+
 export interface WorldSnapshot {
     dimensions: WorldDimensionMeta[]
     subChunks: WorldSubChunk[]
     machines: WorldMachine[]
     players: WorldPlayer[]
+    entities?: WorldEntity[]
     warps?: WorldWarp[]
     /** Per-dimension counts sent in lightweight metadata init before lazy-loading subchunks */
     dimChunkCounts?: Record<string, number>
@@ -161,6 +184,7 @@ export interface WorldDelta {
     machines?: WorldMachine[]
     removedMachines?: string[]
     players?: WorldPlayer[]
+    entities?: WorldEntity[]
     warps?: WorldWarp[]
     dimChunkCounts?: Record<string, number>
     dimForceCounts?: Record<string, number>

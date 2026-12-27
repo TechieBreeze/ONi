@@ -2,7 +2,7 @@
  * Generated type guards for "world.ts".
  * WARNING: Do not manually change this file.
  */
-import { WorldDimensionMeta, WorldConduitStrand, WorldOcScreen, WorldTileVisual, WorldSubChunk, WorldWarp, WorldMachine, WorldPlayer, WorldSnapshot, WorldDelta } from "./world";
+import { WorldDimensionMeta, WorldConduitStrand, WorldOcScreen, WorldTileVisual, WorldSubChunk, WorldWarp, WorldMachine, WorldPlayer, WorldEntity, WorldSnapshot, WorldDelta } from "./world";
 
 export function isWorldDimensionMeta(obj: unknown): obj is WorldDimensionMeta {
     const typedObj = obj as WorldDimensionMeta
@@ -77,6 +77,10 @@ export function isWorldTileVisual(obj: unknown): obj is WorldTileVisual {
         (typeof typedObj["chest"] === "undefined" ||
             typedObj["chest"] === false ||
             typedObj["chest"] === true) &&
+        (typeof typedObj["model"] === "undefined" ||
+            typedObj["model"] === "forestry_machine" ||
+            typedObj["model"] === "launch_pad" ||
+            typedObj["model"] === "nasa_workbench") &&
         (typeof typedObj["pipeKind"] === "undefined" ||
             typedObj["pipeKind"] === "item" ||
             typedObj["pipeKind"] === "fluid" ||
@@ -235,6 +239,33 @@ export function isWorldPlayer(obj: unknown): obj is WorldPlayer {
     )
 }
 
+export function isWorldEntity(obj: unknown): obj is WorldEntity {
+    const typedObj = obj as WorldEntity
+    return (
+        (typedObj !== null &&
+            typeof typedObj === "object" ||
+            typeof typedObj === "function") &&
+        typeof typedObj["id"] === "string" &&
+        typeof typedObj["kind"] === "string" &&
+        typeof typedObj["name"] === "string" &&
+        typeof typedObj["dim"] === "number" &&
+        typeof typedObj["x"] === "number" &&
+        typeof typedObj["y"] === "number" &&
+        typeof typedObj["z"] === "number" &&
+        typeof typedObj["yaw"] === "number" &&
+        typeof typedObj["pitch"] === "number" &&
+        (typeof typedObj["tier"] === "undefined" ||
+            typeof typedObj["tier"] === "number") &&
+        (typeof typedObj["launchPhase"] === "undefined" ||
+            typeof typedObj["launchPhase"] === "number") &&
+        (typeof typedObj["fuel"] === "undefined" ||
+            typeof typedObj["fuel"] === "number") &&
+        (typeof typedObj["maxFuel"] === "undefined" ||
+            typeof typedObj["maxFuel"] === "number") &&
+        typeof typedObj["updatedAt"] === "number"
+    )
+}
+
 export function isWorldSnapshot(obj: unknown): obj is WorldSnapshot {
     const typedObj = obj as WorldSnapshot
     return (
@@ -257,6 +288,11 @@ export function isWorldSnapshot(obj: unknown): obj is WorldSnapshot {
         typedObj["players"].every((e: any) =>
             isWorldPlayer(e) as boolean
         ) &&
+        (typeof typedObj["entities"] === "undefined" ||
+            Array.isArray(typedObj["entities"]) &&
+            typedObj["entities"].every((e: any) =>
+                isWorldEntity(e) as boolean
+            )) &&
         (typeof typedObj["warps"] === "undefined" ||
             Array.isArray(typedObj["warps"]) &&
             typedObj["warps"].every((e: any) =>
@@ -329,6 +365,11 @@ export function isWorldDelta(obj: unknown): obj is WorldDelta {
             Array.isArray(typedObj["players"]) &&
             typedObj["players"].every((e: any) =>
                 isWorldPlayer(e) as boolean
+            )) &&
+        (typeof typedObj["entities"] === "undefined" ||
+            Array.isArray(typedObj["entities"]) &&
+            typedObj["entities"].every((e: any) =>
+                isWorldEntity(e) as boolean
             )) &&
         (typeof typedObj["warps"] === "undefined" ||
             Array.isArray(typedObj["warps"]) &&

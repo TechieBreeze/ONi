@@ -83,6 +83,7 @@ export function registerWorldHttpRoutes(app: express.Express, config: Config): v
             machines: Array.isArray(body.machines) ? body.machines : undefined,
             removedMachines: Array.isArray(body.removedMachines) ? body.removedMachines : undefined,
             players: Array.isArray(body.players) ? body.players : undefined,
+            entities: Array.isArray(body.entities) ? body.entities : undefined,
             warps: Array.isArray(body.warps) ? body.warps : undefined,
             serverTick: typeof body.serverTick === "number" ? body.serverTick : undefined,
             tps: typeof body.tps === "number" ? body.tps : undefined,

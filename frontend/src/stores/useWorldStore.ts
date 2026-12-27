@@ -31,6 +31,7 @@ interface WorldState {
   subChunks: Record<string, worldModel.WorldSubChunk>
   machines: Record<string, worldModel.WorldMachine>
   players: Record<string, worldModel.WorldPlayer>
+  entities: Record<string, worldModel.WorldEntity>
   warps: worldModel.WorldWarp[]
   dimChunkCounts: Record<string, number>
   dimForceCounts: Record<string, number>
@@ -115,6 +116,7 @@ export const useWorldStore = create<WorldState>((set) => ({
   subChunks: {},
   machines: {},
   players: {},
+  entities: {},
   warps: [],
   dimChunkCounts: {},
   dimForceCounts: {},
@@ -167,6 +169,10 @@ export const useWorldStore = create<WorldState>((set) => ({
       for (const p of snapshot.players || []) {
         players[p.name] = p
       }
+      const entities: Record<string, worldModel.WorldEntity> = {}
+      for (const e of snapshot.entities || []) {
+        entities[e.id] = e
+      }
       const warps = Array.isArray(snapshot.warps) ? snapshot.warps : []
       const dims = snapshot.dimensions || []
       const dimChunkCounts = snapshot.dimChunkCounts ?? computedChunks
@@ -178,6 +184,7 @@ export const useWorldStore = create<WorldState>((set) => ({
         subChunks,
         machines,
         players,
+        entities,
         warps,
         dimChunkCounts,
         dimForceCounts,
@@ -249,6 +256,8 @@ export const useWorldStore = create<WorldState>((set) => ({
       }
       const players: Record<string, worldModel.WorldPlayer> = {}
       for (const p of liveMetaSnapshot.players || []) players[p.name] = p
+      const entities: Record<string, worldModel.WorldEntity> = {}
+      for (const e of liveMetaSnapshot.entities || []) entities[e.id] = e
       const dims = liveMetaSnapshot.dimensions || []
       const dimChunkCounts = liveMetaSnapshot.dimChunkCounts ?? {}
       const dimForceCounts = liveMetaSnapshot.dimForceCounts ?? {}
@@ -259,6 +268,7 @@ export const useWorldStore = create<WorldState>((set) => ({
         subChunks: {},
         machines: {},
         players,
+        entities,
         warps: liveMetaSnapshot.warps || [],
         dimChunkCounts,
         dimForceCounts,
@@ -365,6 +375,14 @@ export const useWorldStore = create<WorldState>((set) => ({
         }
       }
 
+      let entities = state.entities
+      if (delta.entities !== undefined) {
+        entities = {}
+        for (const e of delta.entities) {
+          entities[e.id] = e
+        }
+      }
+
       const warps = delta.warps !== undefined ? delta.warps : state.warps
       const dimensions = delta.dimensions ?? state.dimensions
       const dimChunkCounts = delta.dimChunkCounts ?? state.dimChunkCounts
@@ -377,6 +395,7 @@ export const useWorldStore = create<WorldState>((set) => ({
         subChunks,
         machines,
         players,
+        entities,
         warps,
         dimChunkCounts,
         dimForceCounts,

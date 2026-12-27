@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
+import net.minecraft.entity.Entity;
 import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.item.ItemStack;
 import net.minecraft.server.MinecraftServer;
@@ -49,8 +50,16 @@ public class WorldSyncScheduler {
     private String lastDimsDigest = "";
     private String lastWarpsDigest = "";
     private String lastPlayersDigest = "";
+    private String lastEntitiesDigest = "";
     private List<WarpInspector.WarpPoint> cachedWarps = Collections.emptyList();
     private int lastForceLoadedCount = 0;
+
+    private static boolean rocketReflectionInit = false;
+    private static Class<?> gcSpaceshipClass;
+    private static java.lang.reflect.Field gcLaunchPhaseField;
+    private static java.lang.reflect.Field gcFuelTankField;
+    private static java.lang.reflect.Method gcGetMaxFuel;
+    private static java.lang.reflect.Method gcGetRocketTier;
 
     public WorldSyncScheduler(SyncConfig config, HttpSyncClient http) {
         this.config = config;
@@ -96,6 +105,7 @@ public class WorldSyncScheduler {
             lastDimsDigest = "";
             lastWarpsDigest = "";
             lastPlayersDigest = "";
+            lastEntitiesDigest = "";
             initialBootstrapDone = false;
             idleChunkPasses = 0;
             chunkCursor = 0;
@@ -167,6 +177,13 @@ public class WorldSyncScheduler {
             if (!pDigest.equals(lastPlayersDigest)) {
                 lastPlayersDigest = pDigest;
                 payload.add("players", players);
+                hasContent = true;
+            }
+            JsonArray entities = collectRocketEntities(server, nowMs);
+            String eDigest = entities.toString();
+            if (!eDigest.equals(lastEntitiesDigest)) {
+                lastEntitiesDigest = eDigest;
+                payload.add("entities", entities);
                 hasContent = true;
             }
         }
@@ -253,6 +270,104 @@ public class WorldSyncScheduler {
             }
             obj.addProperty("updatedAt", nowMs);
             arr.add(obj);
+        }
+        return arr;
+    }
+
+    private static void ensureRocketInit() {
+        if (rocketReflectionInit) return;
+        rocketReflectionInit = true;
+        try {
+            gcSpaceshipClass = Class.forName("micdoodle8.mods.galacticraft.api.prefab.entity.EntitySpaceshipBase");
+            gcLaunchPhaseField = gcSpaceshipClass.getField("launchPhase");
+            gcFuelTankField = gcSpaceshipClass.getField("fuelTank");
+            gcGetMaxFuel = gcSpaceshipClass.getMethod("getMaxFuel");
+        } catch (Throwable ignored) {
+            gcSpaceshipClass = null;
+        }
+        try {
+            Class<?> tiered = Class.forName("micdoodle8.mods.galacticraft.api.prefab.entity.EntityTieredRocket");
+            gcGetRocketTier = tiered.getMethod("getRocketTier");
+        } catch (Throwable ignored) {
+            gcGetRocketTier = null;
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private JsonArray collectRocketEntities(MinecraftServer server, long nowMs) {
+        JsonArray arr = new JsonArray();
+        if (server.worldServers == null) return arr;
+        ensureRocketInit();
+        for (WorldServer ws : server.worldServers) {
+            if (ws == null || ws.loadedEntityList == null) continue;
+            int dim = ws.provider.dimensionId;
+            List<Entity> list = new ArrayList<Entity>(ws.loadedEntityList);
+            for (Entity e : list) {
+                if (e == null || e.isDead) continue;
+                String cls = e.getClass().getName();
+                boolean isRocket = (gcSpaceshipClass != null && gcSpaceshipClass.isInstance(e))
+                    || cls.toLowerCase().contains("rocket");
+                boolean isLander = cls.endsWith("EntityLander") || cls.endsWith("EntityLanderBase");
+                boolean isBuggy = cls.endsWith("EntityBuggy");
+                if (!isRocket && !isLander && !isBuggy) continue;
+
+                String simple = e.getClass().getSimpleName();
+                int tier = 1;
+                if (isRocket) {
+                    if (gcGetRocketTier != null) {
+                        try {
+                            Object t = gcGetRocketTier.invoke(e);
+                            if (t instanceof Number) tier = ((Number) t).intValue();
+                        } catch (Throwable ignored) {}
+                    }
+                    java.util.regex.Matcher m = java.util.regex.Pattern.compile("Tier(\\d+)").matcher(simple);
+                    if (m.find()) {
+                        try { tier = Integer.parseInt(m.group(1)); } catch (Throwable ignored) {}
+                    }
+                }
+                int launchPhase = 0;
+                int fuel = 0;
+                int maxFuel = 0;
+                if (gcSpaceshipClass != null && gcSpaceshipClass.isInstance(e)) {
+                    try {
+                        if (gcLaunchPhaseField != null) launchPhase = gcLaunchPhaseField.getInt(e);
+                        if (gcGetMaxFuel != null) maxFuel = ((Number) gcGetMaxFuel.invoke(e)).intValue();
+                        if (gcFuelTankField != null) {
+                            Object tank = gcFuelTankField.get(e);
+                            if (tank != null) {
+                                java.lang.reflect.Method mAmt = tank.getClass().getMethod("getFluidAmount");
+                                fuel = ((Number) mAmt.invoke(tank)).intValue();
+                            }
+                        }
+                    } catch (Throwable ignored) {}
+                }
+
+                String kind = isLander ? "lander" : isBuggy ? "buggy"
+                    : simple.toLowerCase().contains("cargo") ? "cargo_rocket" : "rocket";
+                String name = isLander ? "GC Lander (着陆舱)"
+                    : isBuggy ? "GC Moon Buggy (月球车)"
+                    : kind.equals("cargo_rocket") ? "GC Cargo Rocket (货运火箭)"
+                    : "Tier " + tier + " Rocket (" + tier + "阶火箭)";
+
+                JsonObject obj = new JsonObject();
+                obj.addProperty("id", dim + ":" + e.getEntityId());
+                obj.addProperty("kind", kind);
+                obj.addProperty("name", name);
+                obj.addProperty("dim", dim);
+                obj.addProperty("x", Math.round(e.posX * 100.0) / 100.0);
+                obj.addProperty("y", Math.round(e.posY * 100.0) / 100.0);
+                obj.addProperty("z", Math.round(e.posZ * 100.0) / 100.0);
+                obj.addProperty("yaw", Math.round(e.rotationYaw * 10.0f) / 10.0f);
+                obj.addProperty("pitch", Math.round(e.rotationPitch * 10.0f) / 10.0f);
+                if (isRocket) obj.addProperty("tier", tier);
+                obj.addProperty("launchPhase", launchPhase);
+                if (maxFuel > 0) {
+                    obj.addProperty("fuel", fuel);
+                    obj.addProperty("maxFuel", maxFuel);
+                }
+                obj.addProperty("updatedAt", nowMs);
+                arr.add(obj);
+            }
         }
         return arr;
     }

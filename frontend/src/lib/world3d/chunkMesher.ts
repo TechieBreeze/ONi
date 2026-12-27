@@ -167,13 +167,15 @@ function emitSubBoxFaces(
   x1: number,
   y1: number,
   z1: number,
-  fullUv = false
+  fullUv = false,
+  skipFaceMask = 0
 ) {
   const dx = x1 - x0
   const dy = y1 - y0
   const dz = z1 - z0
 
   for (let f = 0; f < 6; f++) {
+    if ((skipFaceMask & (1 << f)) !== 0) continue
     const face = FACES[f]
     const uv = faces[f]
     const vStart = buf.pos.length / 3
@@ -207,6 +209,7 @@ function emitSubBoxFaces(
       [su1, sv1],
       [su0, sv1],
     ]
+    const rot = (uv.rot ?? 0) & 3
 
     const r = Math.min(1.25, uv.tint[0] * shade)
     const g = Math.min(1.25, uv.tint[1] * shade)
@@ -214,9 +217,10 @@ function emitSubBoxFaces(
 
     for (let c = 0; c < 4; c++) {
       const k = face.corners[c]
+      const cuv = cornerUvs[(c + rot) & 3]
       buf.pos.push(wx + x0 + k[0] * dx, wy + y0 + k[1] * dy, wz + z0 + k[2] * dz)
       buf.norm.push(face.dir[0], face.dir[1], face.dir[2])
-      buf.uv.push(cornerUvs[c][0], cornerUvs[c][1])
+      buf.uv.push(cuv[0], cuv[1])
       buf.col.push(r, g, b)
     }
     buf.idx.push(vStart, vStart + 1, vStart + 2, vStart, vStart + 2, vStart + 3)
@@ -236,9 +240,10 @@ function emitUniformBox(
   x1: number,
   y1: number,
   z1: number,
-  fullUv = false
+  fullUv = false,
+  skipFaceMask = 0
 ) {
-  emitSubBoxFaces(buf, [uv, uv, uv, uv, uv, uv], emissive, wx, wy, wz, x0, y0, z0, x1, y1, z1, fullUv)
+  emitSubBoxFaces(buf, [uv, uv, uv, uv, uv, uv], emissive, wx, wy, wz, x0, y0, z0, x1, y1, z1, fullUv, skipFaceMask)
 }
 
 function topRotStepsForFacing(facing?: number): number {
@@ -309,50 +314,133 @@ function emitPipeByMask(
   const lo = 0.5 - half
   const hi = 0.5 + half
 
-  // Only show a hollow opening on the opposite axial tip of a 1-connection dead-end pipe (or all faces of a 0-conn standalone pipe)
-  // NEVER put dark open holes on the perpendicular side walls of straight/elbow/T pipes!
+  // Cull core faces that connect directly into an arm so tubes merge cleanly with zero z-fighting
+  // FACES idx: 0=+Y, 1=-Y, 2=+X, 3=-X, 4=+Z, 5=-Z
+  // connMask:  bit0=-Y, bit1=+Y, bit2=-Z, bit3=+Z, bit4=-X, bit5=+X
+  let coreSkip = 0
+  if ((connMask & 1) !== 0) coreSkip |= 1 << 1
+  if ((connMask & 2) !== 0) coreSkip |= 1 << 0
+  if ((connMask & 4) !== 0) coreSkip |= 1 << 5
+  if ((connMask & 8) !== 0) coreSkip |= 1 << 4
+  if ((connMask & 16) !== 0) coreSkip |= 1 << 3
+  if ((connMask & 32) !== 0) coreSkip |= 1 << 2
+
+  // Only show an axial hollow pipe opening on a 1-connection dead-end tip (or N/S ends of a 0-conn standalone pipe),
+  // NEVER putting black dot holes on top/side walls!
   if (openUv && (connMask === 0 || (connMask & (connMask - 1)) === 0)) {
     const coreFaces: [FaceUV, FaceUV, FaceUV, FaceUV, FaceUV, FaceUV] = [
-      connMask === 0 || connMask === 1 ? openUv : uv,  // +Y open if standalone or connected only to -Y
-      connMask === 0 || connMask === 2 ? openUv : uv,  // -Y open if standalone or connected only to +Y
-      connMask === 0 || connMask === 16 ? openUv : uv, // +X open if standalone or connected only to -X
-      connMask === 0 || connMask === 32 ? openUv : uv, // -X open if standalone or connected only to +X
-      connMask === 0 || connMask === 4 ? openUv : uv,  // +Z open if standalone or connected only to -Z
-      connMask === 0 || connMask === 8 ? openUv : uv,  // -Z open if standalone or connected only to +Z
+      connMask === 1 ? openUv : uv,                   // +Y open only if connected solely to -Y
+      connMask === 2 ? openUv : uv,                   // -Y open only if connected solely to +Y
+      connMask === 16 ? openUv : uv,                  // +X open only if connected solely to -X
+      connMask === 32 ? openUv : uv,                  // -X open only if connected solely to +X
+      connMask === 0 || connMask === 4 ? openUv : uv, // +Z open if standalone or connected solely to -Z
+      connMask === 0 || connMask === 8 ? openUv : uv, // -Z open if standalone or connected solely to +Z
     ]
-    emitSubBoxFaces(buf, coreFaces, false, wx, wy, wz, lo, lo, lo, hi, hi, hi, true)
+    emitSubBoxFaces(buf, coreFaces, false, wx, wy, wz, lo, lo, lo, hi, hi, hi, true, coreSkip)
   } else {
-    emitUniformBox(buf, uv, false, wx, wy, wz, lo, lo, lo, hi, hi, hi, true)
+    emitUniformBox(buf, uv, false, wx, wy, wz, lo, lo, lo, hi, hi, hi, true, coreSkip)
   }
 
-  const cLo = Math.max(0.02, lo - 0.025)
-  const cHi = Math.min(0.98, hi + 0.025)
-  const cT = 0.045
+  const cLo = Math.max(0.02, lo - 0.022)
+  const cHi = Math.min(0.98, hi + 0.022)
+  const cT = 0.042
 
   if ((connMask & 1) !== 0) {
-    emitUniformBox(buf, uv, false, wx, wy, wz, lo, 0, lo, hi, lo, hi, true)
+    emitUniformBox(buf, uv, false, wx, wy, wz, lo, 0, lo, hi, lo, hi, true, (1 << 0) | (1 << 1))
     if (withCollars) emitUniformBox(buf, uv, false, wx, wy, wz, cLo, 0, cLo, cHi, cT, cHi, true)
   }
   if ((connMask & 2) !== 0) {
-    emitUniformBox(buf, uv, false, wx, wy, wz, lo, hi, lo, hi, 1, hi, true)
+    emitUniformBox(buf, uv, false, wx, wy, wz, lo, hi, lo, hi, 1, hi, true, (1 << 0) | (1 << 1))
     if (withCollars) emitUniformBox(buf, uv, false, wx, wy, wz, cLo, 1 - cT, cLo, cHi, 1, cHi, true)
   }
   if ((connMask & 4) !== 0) {
-    emitUniformBox(buf, uv, false, wx, wy, wz, lo, lo, 0, hi, hi, lo, true)
+    emitUniformBox(buf, uv, false, wx, wy, wz, lo, lo, 0, hi, hi, lo, true, (1 << 4) | (1 << 5))
     if (withCollars) emitUniformBox(buf, uv, false, wx, wy, wz, cLo, cLo, 0, cHi, cHi, cT, true)
   }
   if ((connMask & 8) !== 0) {
-    emitUniformBox(buf, uv, false, wx, wy, wz, lo, lo, hi, hi, hi, 1, true)
+    emitUniformBox(buf, uv, false, wx, wy, wz, lo, lo, hi, hi, hi, 1, true, (1 << 4) | (1 << 5))
     if (withCollars) emitUniformBox(buf, uv, false, wx, wy, wz, cLo, cLo, 1 - cT, cHi, cHi, 1, true)
   }
   if ((connMask & 16) !== 0) {
-    emitUniformBox(buf, uv, false, wx, wy, wz, 0, lo, lo, lo, hi, hi, true)
+    emitUniformBox(buf, uv, false, wx, wy, wz, 0, lo, lo, lo, hi, hi, true, (1 << 2) | (1 << 3))
     if (withCollars) emitUniformBox(buf, uv, false, wx, wy, wz, 0, cLo, cLo, cT, cHi, cHi, true)
   }
   if ((connMask & 32) !== 0) {
-    emitUniformBox(buf, uv, false, wx, wy, wz, hi, lo, lo, 1, hi, hi, true)
+    emitUniformBox(buf, uv, false, wx, wy, wz, hi, lo, lo, 1, hi, hi, true, (1 << 2) | (1 << 3))
     if (withCollars) emitUniformBox(buf, uv, false, wx, wy, wz, 1 - cT, cLo, cLo, 1, cHi, cHi, true)
   }
+}
+
+/**
+ * Emits a realistic non-full 3D Forestry TESR machine (Carpenter, Centrifuge, Squeezer, Fermenter, Still, Bottler, Moistener):
+ * mechanical pedestal base + central framed work body + twin translucent side liquid glass tanks!
+ */
+function emitForestryMachine3D(
+  opBuf: MeshBuffers,
+  trBuf: MeshBuffers,
+  atlas: TextureAtlasManager,
+  bodyUv: FaceUV,
+  wx: number,
+  wy: number,
+  wz: number,
+  facing: number
+) {
+  const baseUv = atlas.getTintedMetalUv("#8c7a5b")
+  const metalUv = atlas.getTintedMetalUv("#475569")
+  const glassUv = atlas.resolveBlock("minecraft:glass")?.faces[0] || atlas.getTintedMetalUv("#93c5fd")
+  // 1. Sturdy bottom pedestal
+  emitUniformBox(opBuf, baseUv, false, wx, wy, wz, 0.04, 0, 0.04, 0.96, 0.24, 0.96, true)
+  // 2. Central mechanical press / drum body
+  emitUniformBox(opBuf, bodyUv, false, wx, wy, wz, 0.24, 0.24, 0.16, 0.76, 0.88, 0.84, true)
+  // 3. Top cap bar
+  emitUniformBox(opBuf, metalUv, false, wx, wy, wz, 0.12, 0.88, 0.12, 0.88, 0.96, 0.88, true)
+  // 4. Twin side liquid glass tanks (oriented along machine sides)
+  const zAxis = facing === 4 || facing === 5
+  if (zAxis) {
+    emitUniformBox(trBuf, glassUv, false, wx, wy, wz, 0.24, 0.24, 0.04, 0.76, 0.86, 0.16, true)
+    emitUniformBox(trBuf, glassUv, false, wx, wy, wz, 0.24, 0.24, 0.84, 0.76, 0.86, 0.96, true)
+  } else {
+    emitUniformBox(trBuf, glassUv, false, wx, wy, wz, 0.04, 0.24, 0.22, 0.22, 0.86, 0.78, true)
+    emitUniformBox(trBuf, glassUv, false, wx, wy, wz, 0.78, 0.24, 0.22, 0.96, 0.86, 0.78, true)
+  }
+}
+
+/**
+ * Emits a sleek non-full Galacticraft Rocket Launch Pad (low metallic deck + raised center target).
+ */
+function emitLaunchPad3D(
+  buf: MeshBuffers,
+  faces: [FaceUV, FaceUV, FaceUV, FaceUV, FaceUV, FaceUV],
+  atlas: TextureAtlasManager,
+  wx: number,
+  wy: number,
+  wz: number
+) {
+  emitSubBoxFaces(buf, faces, false, wx, wy, wz, 0, 0, 0, 1, 0.1875, 1, true)
+  const ringUv = atlas.getTintedMetalUv("#94a3b8")
+  emitUniformBox(buf, ringUv, false, wx, wy, wz, 0.18, 0.1875, 0.18, 0.82, 0.24, 0.82, true)
+}
+
+/**
+ * Emits a non-full 3D Galacticraft NASA Workbench (wide steel pedestal + central column + glowing blue console).
+ */
+function emitNasaWorkbench3D(
+  buf: MeshBuffers,
+  faces: [FaceUV, FaceUV, FaceUV, FaceUV, FaceUV, FaceUV],
+  atlas: TextureAtlasManager,
+  wx: number,
+  wy: number,
+  wz: number
+) {
+  const metalUv = atlas.getTintedMetalUv("#64748b")
+  const screenUv = atlas.getTintedMetalUv("#38bdf8")
+  // Wide heavy pedestal
+  emitSubBoxFaces(buf, faces, false, wx, wy, wz, 0.02, 0, 0.02, 0.98, 0.32, 0.98, true)
+  // Mid technical console
+  emitUniformBox(buf, metalUv, false, wx, wy, wz, 0.16, 0.32, 0.16, 0.84, 0.88, 0.84, true)
+  // Upper table rim & glowing blueprint screen top
+  emitSubBoxFaces(buf, faces, false, wx, wy, wz, 0.04, 0.88, 0.04, 0.96, 1.0, 0.96, true)
+  emitUniformBox(buf, screenUv, true, wx, wy, wz, 0.18, 1.0, 0.18, 0.82, 1.03, 0.82, true)
 }
 
 /**
@@ -431,6 +519,7 @@ function emitEnderIoBundle(
   for (let i = 0; i < list.length; i++) {
     const st = list[i]
     const uv = atlas.getEioConduitUv(st.kind)
+    const accentUv = atlas.getEioAccentUv(st.kind)
     const [ox, oz] = offsets[i % offsets.length]
     const cx = 0.5 + ox
     const cy = 0.5 + (list.length > 2 ? (i % 2 === 0 ? -0.045 : 0.045) : 0)
@@ -438,13 +527,17 @@ function emitEnderIoBundle(
     const mask = (st.conduitMask | st.extMask) & 0x3f
     allExtMask |= st.extMask & 0x3f
 
+    // Authentic EnderIO conduit: dark metallic core + subtle colored center collar band + clean connected arms
     emitUniformBox(buf, uv, false, wx, wy, wz, cx - half, cy - half, cz - half, cx + half, cy + half, cz + half, true)
-    if ((mask & 1) !== 0) emitUniformBox(buf, uv, false, wx, wy, wz, cx - half, 0, cz - half, cx + half, cy - half, cz + half, true)
-    if ((mask & 2) !== 0) emitUniformBox(buf, uv, false, wx, wy, wz, cx - half, cy + half, cz - half, cx + half, 1, cz + half, true)
-    if ((mask & 4) !== 0) emitUniformBox(buf, uv, false, wx, wy, wz, cx - half, cy - half, 0, cx + half, cy + half, cz - half, true)
-    if ((mask & 8) !== 0) emitUniformBox(buf, uv, false, wx, wy, wz, cx - half, cy - half, cz + half, cx + half, cy + half, 1, true)
-    if ((mask & 16) !== 0) emitUniformBox(buf, uv, false, wx, wy, wz, 0, cy - half, cz - half, cx - half, cy + half, cz + half, true)
-    if ((mask & 32) !== 0) emitUniformBox(buf, uv, false, wx, wy, wz, cx + half, cy - half, cz - half, 1, cy + half, cz + half, true)
+    const band = half + 0.012
+    const bandT = half * 0.42
+    emitUniformBox(buf, accentUv, false, wx, wy, wz, cx - band, cy - bandT, cz - band, cx + band, cy + bandT, cz + band, true)
+    if ((mask & 1) !== 0) emitUniformBox(buf, uv, false, wx, wy, wz, cx - half, 0, cz - half, cx + half, cy - half, cz + half, true, (1 << 0) | (1 << 1))
+    if ((mask & 2) !== 0) emitUniformBox(buf, uv, false, wx, wy, wz, cx - half, cy + half, cz - half, cx + half, 1, cz + half, true, (1 << 0) | (1 << 1))
+    if ((mask & 4) !== 0) emitUniformBox(buf, uv, false, wx, wy, wz, cx - half, cy - half, 0, cx + half, cy + half, cz - half, true, (1 << 4) | (1 << 5))
+    if ((mask & 8) !== 0) emitUniformBox(buf, uv, false, wx, wy, wz, cx - half, cy - half, cz + half, cx + half, cy + half, 1, true, (1 << 4) | (1 << 5))
+    if ((mask & 16) !== 0) emitUniformBox(buf, uv, false, wx, wy, wz, 0, cy - half, cz - half, cx - half, cy + half, cz + half, true, (1 << 2) | (1 << 3))
+    if ((mask & 32) !== 0) emitUniformBox(buf, uv, false, wx, wy, wz, cx + half, cy - half, cz - half, 1, cy + half, cz + half, true, (1 << 2) | (1 << 3))
   }
 
   // Render EnderIO signature dark-iron square connector plates on external connection faces
@@ -611,7 +704,7 @@ export function buildSubChunkGeometry(
     const n = getBlockAtLocal(lx, ly, lz)
     if (n.tv) {
       if (n.tv.type === "gt_machine") return 1
-      if (n.tv.type === "te_faces") return n.tv.cutout || n.tv.cross || n.tv.chest ? 0 : 1
+      if (n.tv.type === "te_faces") return n.tv.cutout || n.tv.cross || n.tv.chest || n.tv.model ? 0 : 1
       if (n.tv.type === "eio_conduit" && n.tv.facade) return 1
       return 0
     }
@@ -656,7 +749,7 @@ export function buildSubChunkGeometry(
       const neighbor = getBlockAtLocal(nx, ny, nz)
       const neighborOccludes = neighbor.tv
         ? neighbor.tv.type === "gt_machine" ||
-          (neighbor.tv.type === "te_faces" && !neighbor.tv.cutout && !neighbor.tv.cross && !neighbor.tv.chest) ||
+          (neighbor.tv.type === "te_faces" && !neighbor.tv.cutout && !neighbor.tv.cross && !neighbor.tv.chest && !neighbor.tv.model) ||
           (neighbor.tv.type === "eio_conduit" && Boolean(neighbor.tv.facade))
         : Boolean(neighbor.app && neighbor.app.occludes)
 
@@ -675,7 +768,7 @@ export function buildSubChunkGeometry(
         [uv.u1, uv.v1],
         [uv.u0, uv.v1],
       ]
-      const rot = f === 0 || f === 1 ? (topUvRotSteps & 3) : 0
+      const rot = (f === 0 || f === 1 ? (topUvRotSteps + (uv.rot ?? 0)) : (uv.rot ?? 0)) & 3
 
       const aoVals = [3, 3, 3, 3]
       for (let c = 0; c < 4; c++) {
@@ -861,6 +954,8 @@ export function buildSubChunkGeometry(
               }
               if (tv.chest) {
                 emitChest3D(tv.cutout ? trBuf : opBuf, baseFaces, atlas, wx, wy, wz, tv.facing ?? 3, false)
+              } else if (tv.model === "forestry_machine") {
+                emitForestryMachine3D(opBuf, trBuf, atlas, baseFaces[4], wx, wy, wz, tv.facing ?? 3)
               } else {
                 const layer = tv.cutout ? "cutout" : "opaque"
                 emitCulledCube(tv.cutout ? cutBuf : opBuf, baseFaces, layer, false, selfId, x, y, z, wx, wy, wz)
@@ -1007,6 +1102,18 @@ export function buildSubChunkGeometry(
 
             case "low_block":
               emitSubBoxFaces(buf, app.faces, app.emissive, wx, wy, wz, 0, 0, 0, 1, 0.9375, 1)
+              break
+
+            case "forestry_machine":
+              emitForestryMachine3D(opBuf, trBuf, atlas, app.faces[4], wx, wy, wz, 3)
+              break
+
+            case "launch_pad":
+              emitLaunchPad3D(opBuf, app.faces, atlas, wx, wy, wz)
+              break
+
+            case "nasa_workbench":
+              emitNasaWorkbench3D(opBuf, app.faces, atlas, wx, wy, wz)
               break
           }
           continue

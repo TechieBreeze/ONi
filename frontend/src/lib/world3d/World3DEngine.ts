@@ -40,6 +40,14 @@ interface PlayerRenderEntry {
   player: worldModel.WorldPlayer
 }
 
+interface EntityRenderEntry {
+  group: THREE.Group
+  flameMesh: THREE.Mesh | null
+  targetPos: THREE.Vector3
+  targetYawRad: number
+  entity: worldModel.WorldEntity
+}
+
 export interface World3DCallbacks {
   onSelectMachine: (machineId: string | null) => void
   onPointerLockChange?: (locked: boolean) => void
@@ -174,6 +182,7 @@ export class World3DEngine {
   private machineGroup = new THREE.Group()
   private ocScreenGroup = new THREE.Group()
   private playerGroup = new THREE.Group()
+  private entityGroup = new THREE.Group()
   private skyDome: ReturnType<typeof createSkyDome>
 
   private hemiLight: THREE.HemisphereLight
@@ -193,6 +202,7 @@ export class World3DEngine {
   private machineEntries = new Map<string, MachineRenderEntry>()
   private ocScreenEntries = new Map<string, OcScreenRenderEntry>()
   private playerEntries = new Map<string, PlayerRenderEntry>()
+  private entityEntries = new Map<string, EntityRenderEntry>()
 
   private raycaster = new THREE.Raycaster()
   private pointer = new THREE.Vector2()
@@ -294,6 +304,7 @@ export class World3DEngine {
     this.scene.add(this.machineGroup)
     this.scene.add(this.ocScreenGroup)
     this.scene.add(this.playerGroup)
+    this.scene.add(this.entityGroup)
 
     this.orbit = new OrbitControls(this.camera, this.renderer.domElement)
     this.orbit.enableDamping = true
@@ -972,7 +983,8 @@ export class World3DEngine {
     selectedDim: number,
     subChunks: Record<string, worldModel.WorldSubChunk>,
     machines: Record<string, worldModel.WorldMachine>,
-    players: Record<string, worldModel.WorldPlayer>
+    players: Record<string, worldModel.WorldPlayer>,
+    entities: Record<string, worldModel.WorldEntity> = {}
   ) {
     const dimChanged = this.currentDim !== selectedDim
     if (dimChanged) {
@@ -1148,6 +1160,9 @@ export class World3DEngine {
       }
     }
 
+    // 3b. Sync Galacticraft / GalaxySpace Rocket, Lander, and Buggy Entities
+    this.syncEntities(selectedDim, entities)
+
     // 4. Pending Warp Teleport or Smart Auto-Center on Force-Loaded Chunks
     if (this.pendingWarpTeleport && this.pendingWarpTeleport.dim === selectedDim) {
       this.applyWarpPosition(this.pendingWarpTeleport)
@@ -1165,6 +1180,171 @@ export class World3DEngine {
       ) {
         this.hasAutoCentered = true
         this.recenterOnWorld()
+      }
+    }
+  }
+
+  private buildRocketEntityMesh(e: worldModel.WorldEntity): { group: THREE.Group; flameMesh: THREE.Mesh | null } {
+    const group = new THREE.Group()
+    const tier = Math.max(1, Math.min(8, e.tier ?? 1))
+    const tierColors = [
+      0xdc2626, // T1 red
+      0xea580c, // T2 orange
+      0x2563eb, // T3 blue
+      0x9333ea, // T4 purple
+      0x0891b2, // T5 cyan
+      0x16a34a, // T6 emerald
+      0xd97706, // T7 gold
+      0xe11d48, // T8 crimson
+    ]
+    const accentColor = tierColors[(tier - 1) % tierColors.length]
+
+    if (e.kind === "buggy") {
+      const body = new THREE.Mesh(
+        new THREE.BoxGeometry(1.6, 0.6, 2.2),
+        new THREE.MeshLambertMaterial({ color: 0xe2e8f0 })
+      )
+      body.position.set(0, 0.55, 0)
+      body.castShadow = true
+      group.add(body)
+      const wheelMat = new THREE.MeshLambertMaterial({ color: 0x1e293b })
+      for (const [wx, wz] of [[-0.9, -0.7], [0.9, -0.7], [-0.9, 0.7], [0.9, 0.7]]) {
+        const w = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, 0.25, 10), wheelMat)
+        w.rotation.z = Math.PI / 2
+        w.position.set(wx, 0.32, wz)
+        group.add(w)
+      }
+      const tag = createNameTagSprite(e.name)
+      tag.position.set(0, 1.8, 0)
+      group.add(tag)
+      return { group, flameMesh: null }
+    }
+
+    if (e.kind === "lander") {
+      const pod = new THREE.Mesh(
+        new THREE.SphereGeometry(0.95, 12, 10),
+        new THREE.MeshLambertMaterial({ color: 0xf1f5f9 })
+      )
+      pod.position.set(0, 1.25, 0)
+      pod.castShadow = true
+      group.add(pod)
+      const legMat = new THREE.MeshLambertMaterial({ color: 0x64748b })
+      for (let i = 0; i < 4; i++) {
+        const ang = (i * Math.PI) / 2 + Math.PI / 4
+        const leg = new THREE.Mesh(new THREE.BoxGeometry(0.14, 1.0, 0.14), legMat)
+        leg.position.set(Math.cos(ang) * 0.9, 0.45, Math.sin(ang) * 0.9)
+        leg.rotation.z = Math.cos(ang) * 0.35
+        leg.rotation.x = -Math.sin(ang) * 0.35
+        group.add(leg)
+      }
+      const tag = createNameTagSprite(e.name)
+      tag.position.set(0, 2.8, 0)
+      group.add(tag)
+      return { group, flameMesh: null }
+    }
+
+    const heightScale = 1 + (tier - 1) * 0.12
+    const bodyH = 2.6 * heightScale
+    const radius = 0.56 + Math.min(0.18, (tier - 1) * 0.025)
+
+    const hullMat = new THREE.MeshLambertMaterial({ color: 0xe2e8f0 })
+    const darkMat = new THREE.MeshLambertMaterial({ color: 0x334155 })
+    const accentMat = new THREE.MeshLambertMaterial({ color: accentColor })
+    const glassMat = new THREE.MeshLambertMaterial({ color: 0x38bdf8, emissive: 0x0c4a6e })
+
+    const body = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius * 1.04, bodyH, 12), hullMat)
+    body.position.set(0, 0.65 + bodyH * 0.5, 0)
+    body.castShadow = true
+    group.add(body)
+
+    const ring1 = new THREE.Mesh(new THREE.CylinderGeometry(radius * 1.03, radius * 1.03, 0.24, 12), accentMat)
+    ring1.position.set(0, 0.95, 0)
+    group.add(ring1)
+    const ring2 = new THREE.Mesh(new THREE.CylinderGeometry(radius * 1.03, radius * 1.03, 0.2, 12), accentMat)
+    ring2.position.set(0, 0.65 + bodyH - 0.3, 0)
+    group.add(ring2)
+
+    const coneH = 1.25 * heightScale
+    const cone = new THREE.Mesh(new THREE.ConeGeometry(radius, coneH, 12), accentMat)
+    cone.position.set(0, 0.65 + bodyH + coneH * 0.5, 0)
+    cone.castShadow = true
+    group.add(cone)
+
+    const porthole = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 0.14, 12), glassMat)
+    porthole.rotation.x = Math.PI / 2
+    porthole.position.set(0, 0.65 + bodyH * 0.66, radius * 0.92)
+    group.add(porthole)
+
+    for (let i = 0; i < 4; i++) {
+      const ang = (i * Math.PI) / 2
+      const fin = new THREE.Mesh(new THREE.BoxGeometry(0.1, 1.05, 0.62), accentMat)
+      fin.position.set(Math.sin(ang) * (radius + 0.26), 0.72, Math.cos(ang) * (radius + 0.26))
+      fin.rotation.y = ang
+      fin.castShadow = true
+      group.add(fin)
+
+      if (tier >= 2 && (i === 0 || i === 2)) {
+        const booster = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.22, bodyH * 0.62, 8), hullMat)
+        booster.position.set(Math.sin(ang) * (radius + 0.22), 0.65 + bodyH * 0.32, Math.cos(ang) * (radius + 0.22))
+        group.add(booster)
+      }
+    }
+
+    const nozzle = new THREE.Mesh(new THREE.CylinderGeometry(radius * 0.52, radius * 0.76, 0.48, 12), darkMat)
+    nozzle.position.set(0, 0.42, 0)
+    group.add(nozzle)
+
+    const flame = new THREE.Mesh(
+      new THREE.ConeGeometry(radius * 0.65, 2.2, 10),
+      new THREE.MeshBasicMaterial({ color: 0xf97316, transparent: true, opacity: 0.88 })
+    )
+    flame.rotation.x = Math.PI
+    flame.position.set(0, -0.75, 0)
+    flame.visible = (e.launchPhase ?? 0) >= 1
+    group.add(flame)
+
+    const fuelPct = e.maxFuel && e.maxFuel > 0 ? ` · ${Math.round(((e.fuel ?? 0) / e.maxFuel) * 100)}%` : ""
+    const tag = createNameTagSprite(`${e.name}${fuelPct}`)
+    tag.position.set(0, 0.65 + bodyH + coneH + 0.65, 0)
+    group.add(tag)
+
+    return { group, flameMesh: flame }
+  }
+
+  private syncEntities(selectedDim: number, entities: Record<string, worldModel.WorldEntity>) {
+    const activeIds = new Set<string>()
+    for (const e of Object.values(entities)) {
+      if (e.dim !== selectedDim) continue
+      activeIds.add(e.id)
+      const yawRad = (-e.yaw * Math.PI) / 180
+      let entry = this.entityEntries.get(e.id)
+      if (!entry) {
+        const built = this.buildRocketEntityMesh(e)
+        built.group.position.set(e.x, e.y, e.z)
+        built.group.rotation.y = yawRad
+        this.entityGroup.add(built.group)
+        entry = {
+          group: built.group,
+          flameMesh: built.flameMesh,
+          targetPos: new THREE.Vector3(e.x, e.y, e.z),
+          targetYawRad: yawRad,
+          entity: e,
+        }
+        this.entityEntries.set(e.id, entry)
+      } else {
+        entry.entity = e
+        entry.targetPos.set(e.x, e.y, e.z)
+        entry.targetYawRad = yawRad
+        if (entry.flameMesh) {
+          entry.flameMesh.visible = (e.launchPhase ?? 0) >= 1
+        }
+      }
+    }
+    for (const [id, entry] of this.entityEntries.entries()) {
+      if (!activeIds.has(id)) {
+        this.disposeGroup(entry.group)
+        this.entityGroup.remove(entry.group)
+        this.entityEntries.delete(id)
       }
     }
   }
@@ -1350,6 +1530,16 @@ export class World3DEngine {
       }
     }
 
+    // 2b. Smooth Galacticraft rocket / lander / buggy interpolation + launch flame animation
+    for (const entry of this.entityEntries.values()) {
+      entry.group.position.lerp(entry.targetPos, Math.min(1, dt * 8))
+      entry.group.rotation.y = entry.targetYawRad
+      if (entry.flameMesh && entry.flameMesh.visible) {
+        const pulse = 0.85 + Math.sin(t * 25) * 0.25
+        entry.flameMesh.scale.set(1, pulse, 1)
+      }
+    }
+
     // 3. Animate machine status beacons & highlight selected machine
     if (this.machineGroup.visible) {
       for (const [id, entry] of this.machineEntries.entries()) {
@@ -1404,6 +1594,7 @@ export class World3DEngine {
       this.disposeGroup(entry.group)
     }
     for (const entry of this.playerEntries.values()) this.disposeGroup(entry.group)
+    for (const entry of this.entityEntries.values()) this.disposeGroup(entry.group)
     this.skyDome.mesh.geometry.dispose()
     ;(this.skyDome.mesh.material as THREE.Material).dispose()
     this.opaqueMat.dispose()

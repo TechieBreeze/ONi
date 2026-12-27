@@ -48,6 +48,7 @@ export default function World3DPage() {
   const subChunks = useWorldStore((s) => s.subChunks)
   const machines = useWorldStore((s) => s.machines)
   const players = useWorldStore((s) => s.players)
+  const entities = useWorldStore((s) => s.entities)
   const warps = useWorldStore((s) => s.warps)
   const dimChunkCounts = useWorldStore((s) => s.dimChunkCounts)
   const dimForceCounts = useWorldStore((s) => s.dimForceCounts)
@@ -201,8 +202,8 @@ export default function World3DPage() {
 
   // Sync store data into Three.js scene
   useEffect(() => {
-    engineRef.current?.syncState(selectedDim, subChunks, machines, players)
-  }, [selectedDim, revision, subChunks, machines, players])
+    engineRef.current?.syncState(selectedDim, subChunks, machines, players, entities)
+  }, [selectedDim, revision, subChunks, machines, players, entities])
 
   useEffect(() => {
     engineRef.current?.setCameraMode(cameraMode)
@@ -936,7 +937,13 @@ export default function World3DPage() {
                           : "bg-amber-500"
                       }`}
                     />
-                    {selectedMachine.hasError ? "异常 / 需维护" : selectedMachine.active ? "运行中" : "待机"}
+                    {selectedMachine.hasError
+                      ? typeof selectedMachine.maintenanceProblems === "number" && selectedMachine.maintenanceProblems > 0
+                        ? "需维护"
+                        : "告警"
+                      : selectedMachine.active
+                      ? "运行中"
+                      : "待机"}
                   </span>
                   <span className="px-2.5 py-0.5 rounded-full w3d-subtle font-mono">
                     {selectedMachine.kind}

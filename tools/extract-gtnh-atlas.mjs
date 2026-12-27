@@ -1245,6 +1245,79 @@ function buildModdedBlockRules(texIndex, existingRules, extraBlockIds) {
     if (s) blocks[bId] = { top: t, bottom: t, side: s, front: f }
   }
 
+  // --- Galacticraft Core / Mars / Asteroids / GalaxySpace / VendingMachine ---
+  const gcPick = (dom, name) => pick([dom], [new RegExp(`^${name}$`, "i")])
+  const gcMachTop = gcPick("galacticraftcore", "machine") || gcPick("galacticraftcore", "machine_side")
+  const gcMachSide = gcPick("galacticraftcore", "machine_side") || gcMachTop
+  const gcColFan = gcPick("galacticraftcore", "machine_collector_fan") || gcMachSide
+  const gcOxyOut = gcPick("galacticraftcore", "machine_oxygen_output") || gcMachSide
+  const gcOxyIn = gcPick("galacticraftcore", "machine_oxygen_input") || gcMachSide
+  const gcComp1 = gcPick("galacticraftcore", "machine_compressor_1") || gcPick("galacticraftcore", "compressor") || gcMachSide
+  const gcDecomp1 = gcPick("galacticraftcore", "machine_decompressor_1") || gcComp1
+  const gcFuelLoad = gcPick("galacticraftcore", "machine_fuelloader") || gcMachSide
+  const gcSealer = gcPick("galacticraftcore", "machine_sealer") || gcMachSide
+  const gcDistFan = gcPick("galacticraftcore", "machine_distributor_fan") || gcMachSide
+  const gcLaunchPad = gcPick("galacticraftcore", "launch_pad") || gcMachTop
+  const gcCargoPad = gcPick("galacticraftcore", "cargo_pad") || gcLaunchPad
+  const gcOxyPipe = gcPick("galacticraftcore", "enclosed_oxygen_pipe") || gcMachSide
+  const gcAlWire = gcPick("galacticraftcore", "aluminumwire") || gcMachSide
+  const gcAlWireH = gcPick("galacticraftcore", "aluminumwireheavy") || gcAlWire
+  const gcAirlock = gcPick("galacticraftcore", "airlock_off") || gcMachSide
+  const gcAirlockCtrl = gcPick("galacticraftcore", "airlock_control_off") || gcAirlock
+  const gcAirlockSeal = gcPick("galacticraftcore", "airlock_on_1") || gcAirlock
+  const gcOxyTank = gcPick("galacticraftcore", "oxygenstoragemodule_16") || gcMachSide
+  const gcEnergyMod = gcPick("galacticraftcore", "energystoragemodule_16") || gcMachSide
+  const gcCoalGen = gcPick("galacticraftcore", "coalgenerator") || gcMachSide
+  const gcElecComp = gcPick("galacticraftcore", "electric_compressor") || gcComp1
+  const gcElecFurn = gcPick("galacticraftcore", "electricfurnace") || gcMachSide
+  const gcCircFab = gcPick("galacticraftcore", "circuit_fabricator") || gcMachSide
+  const gcCargoLoad = gcPick("galacticraftcore", "machine_cargoloader") || gcMachSide
+  const gcCargoUnload = gcPick("galacticraftcore", "machine_cargounloader") || gcMachSide
+  const gcDecoAl = gcPick("galacticraftcore", "deco_aluminium_1") || gcMachTop
+  if (gcMachTop) {
+    blocks["GalacticraftCore:tile.oxygenCollector"] = { top: gcMachTop, bottom: gcMachTop, side: gcColFan, front: gcOxyOut }
+    blocks["GalacticraftCore:tile.oxygenCompressor"] = { top: gcMachTop, bottom: gcMachTop, side: gcMachSide, front: gcComp1 }
+    blocks["GalacticraftCore:tile.oxygenCompressor:4"] = { top: gcMachTop, bottom: gcMachTop, side: gcMachSide, front: gcDecomp1 }
+    blocks["GalacticraftCore:tile.oxygenCompressor:5"] = { top: gcMachTop, bottom: gcMachTop, side: gcMachSide, front: gcDecomp1 }
+    blocks["GalacticraftCore:tile.oxygenCompressor:6"] = { top: gcMachTop, bottom: gcMachTop, side: gcMachSide, front: gcDecomp1 }
+    blocks["GalacticraftCore:tile.oxygenCompressor:7"] = { top: gcMachTop, bottom: gcMachTop, side: gcMachSide, front: gcDecomp1 }
+    blocks["GalacticraftCore:tile.oxygenDistributor"] = { top: gcMachTop, bottom: gcMachTop, side: gcDistFan, front: gcDistFan }
+    blocks["GalacticraftCore:tile.oxygenSealer"] = { top: gcSealer, bottom: gcMachTop, side: gcMachSide, front: gcOxyIn }
+    blocks["GalacticraftCore:tile.fuelLoader"] = { top: gcMachTop, bottom: gcMachTop, side: gcMachSide, front: gcFuelLoad }
+    blocks["GalacticraftCore:tile.refinery"] = { top: gcMachTop, bottom: gcMachTop, side: gcMachSide, front: gcFuelLoad }
+    blocks["GalacticraftCore:tile.landingPad"] = { all: gcLaunchPad }
+    blocks["GalacticraftCore:tile.landingPadFull"] = { all: gcLaunchPad }
+    blocks["GalacticraftCore:tile.landingPadFull:1"] = { all: gcCargoPad }
+    blocks["GalacticraftCore:tile.rocketWorkbench"] = { top: gcMachTop, bottom: gcDecoAl, side: gcMachSide, front: gcCircFab }
+    blocks["GalacticraftCore:tile.oxygenPipe"] = { all: gcOxyPipe, cutout: true }
+    blocks["GalacticraftCore:tile.aluminumWire"] = { all: gcAlWire }
+    blocks["GalacticraftCore:tile.aluminumWire:1"] = { all: gcAlWireH }
+    blocks["GalacticraftCore:tile.airLockFrame"] = { all: gcAirlock }
+    blocks["GalacticraftCore:tile.airLockFrame:1"] = { all: gcAirlockCtrl }
+    blocks["GalacticraftCore:tile.airLockSeal"] = { all: gcAirlockSeal, transparent: true }
+    blocks["GalacticraftCore:tile.machine"] = { top: gcMachTop, bottom: gcMachTop, side: gcMachSide, front: gcCoalGen }
+    blocks["GalacticraftCore:tile.machine2"] = { top: gcMachTop, bottom: gcMachTop, side: gcMachSide, front: gcElecComp }
+    blocks["GalacticraftCore:tile.machine2:4"] = { top: gcMachTop, bottom: gcMachTop, side: gcMachSide, front: gcCircFab }
+    blocks["GalacticraftCore:tile.machine2:8"] = { top: gcMachTop, bottom: gcMachTop, side: gcMachSide, front: gcOxyTank }
+    blocks["GalacticraftCore:tile.machineTiered"] = { top: gcMachTop, bottom: gcMachTop, side: gcMachSide, front: gcEnergyMod }
+    blocks["GalacticraftCore:tile.machineTiered:4"] = { top: gcMachTop, bottom: gcMachTop, side: gcMachSide, front: gcElecFurn }
+    blocks["GalacticraftCore:tile.cargo"] = { top: gcMachTop, bottom: gcMachTop, side: gcMachSide, front: gcCargoLoad }
+    blocks["GalacticraftCore:tile.cargo:4"] = { top: gcMachTop, bottom: gcMachTop, side: gcMachSide, front: gcCargoUnload }
+    blocks["GalacticraftCore:tile.solar"] = { top: gcMachTop, bottom: gcDecoAl, side: gcMachSide }
+  }
+  const gcMarsLaunch = gcPick("galacticraftmars", "launchcontroller")
+  if (gcMarsLaunch && gcMachTop) {
+    blocks["GalacticraftMars:tile.marsMachine"] = { top: gcMachTop, bottom: gcMachTop, side: gcMachSide, front: gcMarsLaunch }
+    blocks["GalacticraftMars:tile.marsMachine:8"] = { top: gcMachTop, bottom: gcMachTop, side: gcMachSide, front: gcMarsLaunch }
+  }
+  const vmCasing = pick(["vendingmachine"], [/^vending_machine_casing$/i])
+  const vmFrontOn = pick(["vendingmachine"], [/^vending_machine_front_on$/i])
+  if (vmCasing) {
+    blocks["vendingmachine:casing"] = { all: vmCasing }
+    blocks["vendingmachine:casing:0"] = { all: vmCasing }
+    if (vmFrontOn) blocks["vendingmachine:vendingmachine"] = { top: vmCasing, bottom: vmCasing, side: vmCasing, front: vmFrontOn }
+  }
+
   // --- Railcraft (EXACT EnumMachineAlpha & EnumMachineBeta with sliced horizontal tiles #0=top, #1=side!) ---
   const rcSlice = (baseKey, idx) => (texIndex.has(`${baseKey}#${idx}`) ? `${baseKey}#${idx}` : baseKey)
   const rcCoke = pick(["railcraft"], [/^coke\.oven$/i])
@@ -1506,7 +1579,7 @@ function parseArgs(argv) {
     out: path.resolve(process.cwd(), "backend/data/world"),
     snapshot: "",
     token: "",
-    maxTiles: 7500,
+    maxTiles: 8500,
     includeResourcePacks: false,
   }
   for (let i = 2; i < argv.length; i++) {
@@ -1743,6 +1816,12 @@ async function main() {
       k.startsWith("forestry:apiculture/") ||
       /^forestry:(apiary|beehouse|carpenter|centrifuge|squeezer|fermenter|still|bottler|moistener|fabricator|raintank|worktable|analyzer)/.test(k) ||
       k.startsWith("opencomputers:") ||
+      k.startsWith("vendingmachine:") ||
+      k.startsWith("galacticraftcore:") ||
+      k.startsWith("galacticraftmars:") ||
+      k.startsWith("galacticraftasteroids:") ||
+      k.startsWith("galaxyspace:") ||
+      k.startsWith("amunra:") ||
       (k.startsWith("enderio:") && k.includes("conduit")) ||
       k.startsWith("logisticspipes:pipes/") ||
       k.startsWith("cropsnh:") ||

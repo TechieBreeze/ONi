@@ -355,6 +355,7 @@ let world = {
     subChunks: new Map<string, worldModel.WorldSubChunk>(),
     machines: new Map<string, worldModel.WorldMachine>(),
     players: new Map<string, worldModel.WorldPlayer>(),
+    entities: new Map<string, worldModel.WorldEntity>(),
     warps: new Map<string, worldModel.WorldWarp>(),
     activeViewers: new Map<string, number>(),
     pendingResync: false,
@@ -495,6 +496,7 @@ let world = {
             subChunks: [],
             machines: [],
             players: Array.from(this.players.values()),
+            entities: Array.from(this.entities.values()),
             warps: Array.from(this.warps.values()).sort((a, b) => a.name.localeCompare(b.name)),
             ...counts,
             lazy: true,
@@ -514,6 +516,9 @@ let world = {
         const players = Array.from(this.players.values()).filter(
             p => dimFilter === undefined || p.dim === dimFilter
         )
+        const entities = Array.from(this.entities.values()).filter(
+            e => dimFilter === undefined || e.dim === dimFilter
+        )
         const warps = Array.from(this.warps.values())
             .filter(w => dimFilter === undefined || w.dim === dimFilter)
             .sort((a, b) => a.name.localeCompare(b.name))
@@ -522,6 +527,7 @@ let world = {
             subChunks,
             machines,
             players,
+            entities,
             warps,
             ...this.getDimCounts(),
             lazy: false,
@@ -633,6 +639,14 @@ let world = {
             outDelta.players = payload.players
         }
 
+        if (payload.entities !== undefined) {
+            this.entities.clear()
+            for (const e of payload.entities) {
+                this.entities.set(e.id, { ...e, updatedAt: e.updatedAt || now })
+            }
+            outDelta.entities = payload.entities
+        }
+
         if (payload.warps !== undefined) {
             const sorted = [...payload.warps]
                 .filter(w => w && typeof w.name === "string" && w.name.trim())
@@ -672,6 +686,7 @@ let world = {
                 updatedAt: outDelta.updatedAt,
                 ...(outDelta.dimensions ? { dimensions: outDelta.dimensions } : {}),
                 ...(outDelta.players !== undefined ? { players: outDelta.players } : {}),
+                ...(outDelta.entities !== undefined ? { entities: outDelta.entities } : {}),
                 ...(outDelta.warps !== undefined ? { warps: outDelta.warps } : {}),
                 ...(outDelta.dimChunkCounts ? {
                     dimChunkCounts: outDelta.dimChunkCounts,
@@ -695,6 +710,7 @@ let world = {
         this.subChunks.clear()
         this.machines.clear()
         this.players.clear()
+        this.entities.clear()
         this.warps.clear()
         this.lastWarpsDigest = ""
         this.updatedAt = Date.now()

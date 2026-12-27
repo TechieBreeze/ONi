@@ -46,6 +46,8 @@ export interface FaceUV {
   u1: number
   v1: number // top
   tint: [number, number, number]
+  /** Optional 90-degree CW UV rotation steps (0..3) for rotated barrels, logs, etc. */
+  rot?: 0 | 1 | 2 | 3
 }
 
 export type BlockShape =
@@ -67,6 +69,9 @@ export type BlockShape =
   | "chest"
   | "hopper"
   | "low_block"
+  | "forestry_machine"
+  | "launch_pad"
+  | "nasa_workbench"
 
 export interface ResolvedBlockAppearance {
   /** 0:+Y(top), 1:-Y(bottom), 2:+X(east), 3:-X(west), 4:+Z(south), 5:-Z(north) */
@@ -144,11 +149,13 @@ export function classifyBlockShape(blockId: string): { shape: BlockShape; meta: 
   const { base, meta } = parseBlockMeta(blockId)
   const lower = base.toLowerCase()
 
-  // 1. Invisible air / aura / gas / heat blocks (never render!)
+  // 1. Invisible air / aura / gas / heat / multiblock dummy blocks (never render!)
   if (
     lower === "minecraft:air" ||
     lower === "minecraft:barrier" ||
     lower === "thaumcraft:blockairy" ||
+    lower === "galacticraftcore:tile.dummyblock" ||
+    lower === "galacticraftmars:tile.cryodummy" ||
     lower.includes("breatheableair") ||
     lower.includes("brightair") ||
     lower === "railcraft:residual.heat" ||
@@ -156,6 +163,21 @@ export function classifyBlockShape(blockId: string): { shape: BlockShape; meta: 
     lower === "openblocks:imagination"
   ) {
     return { shape: "invisible", meta }
+  }
+
+  // 1b. Non-full specialized 3D models (Forestry TESR machines, Galacticraft Launch Pad & NASA Workbench)
+  if (lower === "forestry:factory") {
+    return { shape: "forestry_machine", meta }
+  }
+  if (
+    lower === "galacticraftcore:tile.landingpad" ||
+    lower === "galacticraftcore:tile.landingpadfull" ||
+    lower === "galacticraftcore:tile.buggypad"
+  ) {
+    return { shape: "launch_pad", meta }
+  }
+  if (lower === "galacticraftcore:tile.rocketworkbench") {
+    return { shape: "nasa_workbench", meta }
   }
 
   // 2. Stairs (authentic 2-step L geometry oriented by meta)
@@ -769,33 +791,39 @@ export class TextureAtlasManager {
   }
 
   /**
-   * Returns real EnderIO conduit strand / external connector texture UV from EnderIO's jar!
+   * Returns clean dark metallic EnderIO conduit body UV + authentic colored sleeve accent UV!
+   * Note: EnderIO's itemConduit/liquidConduit/powerConduit PNGs are 32x32 sparse UV sheets,
+   * NOT 16x16 full tiles — using conduitConnector + muted accent collars matches in-game EnderIO!
    */
   public getEioConduitUv(kind: string): FaceUV {
-    const candidates: Record<string, string[]> = {
-      power: ["enderio:powerconduit", "enderio:powerconduitcore", "enderio:conduitconnector"],
-      item: ["enderio:itemconduit", "enderio:itemconduitcore", "enderio:conduitconnector"],
-      fluid: ["enderio:liquidconduit", "enderio:liquidconduitadvanced", "enderio:liquidconduitcore"],
-      redstone: ["enderio:redstoneconduit", "enderio:conduitconnector"],
-      me: ["enderio:meconduit", "enderio:meconduitcore", "enderio:conduitconnector"],
-      gas: ["enderio:gasconduit", "enderio:gasconduitcore", "enderio:conduitconnector"],
-      connector: ["enderio:conduitconnectorexternal", "enderio:conduitconnector"],
+    const connCoord =
+      kind === "connector"
+        ? this.remoteTileCoords.get("enderio:conduitconnectorexternal") || this.remoteTileCoords.get("enderio:conduitconnector")
+        : this.remoteTileCoords.get("enderio:conduitconnector")
+    const bodyTints: Record<string, string> = {
+      power: "#574838",
+      item: "#3e4e44",
+      fluid: "#3b505c",
+      redstone: "#5c3b3b",
+      me: "#4d3e5e",
+      gas: "#59543a",
+      connector: "#646d7a",
     }
-    const fallbackTint: Record<string, string> = {
-      power: "#b47b34",
-      item: "#4b6b52",
-      fluid: "#4b7b8f",
-      redstone: "#8f3b3b",
-      me: "#6f528f",
-      gas: "#8f854b",
-      connector: "#3f4654",
+    const tint = parseHexTint(bodyTints[kind] || "#475569")
+    if (connCoord) return this.rectToUv(connCoord[0], connCoord[1], tint)
+    return this.procUv("pipe_metal", tint)
+  }
+
+  public getEioAccentUv(kind: string): FaceUV {
+    const accentHex: Record<string, string> = {
+      power: "#d99b38",
+      item: "#4ea864",
+      fluid: "#38a3cc",
+      redstone: "#d14949",
+      me: "#9c6ade",
+      gas: "#ccb84b",
     }
-    const list = candidates[kind] || candidates.item
-    for (const k of list) {
-      const coord = this.remoteTileCoords.get(k)
-      if (coord) return this.rectToUv(coord[0], coord[1], [1, 1, 1])
-    }
-    return this.procUv("pipe_metal", parseHexTint(fallbackTint[kind] || "#64748b"))
+    return this.procUv("pipe_metal", parseHexTint(accentHex[kind] || "#94a3b8"))
   }
 
   /**
@@ -1007,22 +1035,54 @@ export class TextureAtlasManager {
       let south = pickFace("south", ["front", "side"], baseTint)
       let north = pickFace("north", ["side"], baseTint)
 
-      // Rotate 6-way Et Futurum barrels (wooden/iron/gold/diamond/...) so lid points toward meta & 7 (0=D,1=U,2=N,3=S,4=W,5=E)
+      // Rotate 6-way Et Futurum barrels (wooden/iron/gold/diamond/...) WITH exact 90°/180° UV rotation
+      // so barrel staves & horizontal metal bands ALWAYS align with the barrel axis!
       if (base.toLowerCase().endsWith("barrel") && top && bottom && east) {
         const lid = top
         const btm = bottom
         const side = east
+        const rotUv = (u: FaceUV, rot: 0 | 1 | 2 | 3): FaceUV => ({ ...u, rot })
         const dir = meta & 7
         if (dir === 0) {
-          top = btm; bottom = lid; north = side; south = side; west = side; east = side
+          // Facing DOWN (-Y): flip vertical sides 180° so lid band sits at bottom
+          top = btm
+          bottom = lid
+          north = rotUv(side, 2)
+          south = rotUv(side, 2)
+          west = rotUv(side, 2)
+          east = rotUv(side, 2)
         } else if (dir === 2) {
-          top = side; bottom = side; north = lid; south = btm; west = side; east = side
+          // Facing NORTH (-Z): lid on -Z, staves run along Z
+          top = rotUv(side, 0)
+          bottom = rotUv(side, 2)
+          north = lid
+          south = btm
+          west = rotUv(side, 3)
+          east = rotUv(side, 1)
         } else if (dir === 3) {
-          top = side; bottom = side; north = btm; south = lid; west = side; east = side
+          // Facing SOUTH (+Z): lid on +Z, staves run along Z
+          top = rotUv(side, 2)
+          bottom = rotUv(side, 0)
+          north = btm
+          south = lid
+          west = rotUv(side, 1)
+          east = rotUv(side, 3)
         } else if (dir === 4) {
-          top = side; bottom = side; north = side; south = side; west = lid; east = btm
+          // Facing WEST (-X): lid on -X, staves run along X
+          top = rotUv(side, 3)
+          bottom = rotUv(side, 3)
+          north = rotUv(side, 1)
+          south = rotUv(side, 3)
+          west = lid
+          east = btm
         } else if (dir === 5) {
-          top = side; bottom = side; north = side; south = side; west = btm; east = lid
+          // Facing EAST (+X): lid on +X, staves run along X
+          top = rotUv(side, 1)
+          bottom = rotUv(side, 1)
+          north = rotUv(side, 3)
+          south = rotUv(side, 1)
+          west = btm
+          east = lid
         }
       }
 

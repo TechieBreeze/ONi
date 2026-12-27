@@ -793,7 +793,9 @@ public class TileVisualInspector {
                                 layerArr.add(new JsonPrimitive("i:gregtech:iconsets/overlay_front_large_boiler" + suffix + glowMark));
                             } else if (folder != null) {
                                 layerArr.add(new JsonPrimitive("i:gregtech:basicmachines/" + folder + "/overlay_front" + suffix + glowMark));
-                            } else if (lowerBoth.contains("battery") || lowerBoth.contains("transformer")) {
+                            } else if (lowerBoth.contains("locker")) {
+                                layerArr.add(new JsonPrimitive("i:gregtech:iconsets/overlay_locker"));
+                            } else if (lowerBoth.contains("battery") || lowerBoth.contains("charger") || lowerBoth.contains("transformer") || lowerBoth.contains("diode")) {
                                 layerArr.add(new JsonPrimitive("i:gregtech:iconsets/overlay_energy_out"));
                             } else {
                                 layerArr.add(new JsonPrimitive("i:gregtech:iconsets/overlay_screen" + glowMark));
@@ -1153,7 +1155,9 @@ public class TileVisualInspector {
             else if ("TileBottler".equals(simple)) factoryKey = "bottler";
             else if ("TileMoistener".equals(simple)) factoryKey = "moistener";
             if (factoryKey != null) {
-                return buildFacingFaces(localIdx, dir, "i:forestry:" + factoryKey + "_base", "i:forestry:" + factoryKey + "_base", "i:forestry:" + factoryKey + ".0", "i:forestry:" + factoryKey + ".0", null);
+                JsonObject obj = buildFacingFaces(localIdx, dir, "i:forestry:" + factoryKey + ".0", "i:forestry:" + factoryKey + ".0", "i:forestry:" + factoryKey + ".0", "i:forestry:" + factoryKey + ".0", null);
+                obj.addProperty("model", "forestry_machine");
+                return obj;
             }
             return null;
         } catch (Throwable ignored) {
@@ -1207,7 +1211,7 @@ public class TileVisualInspector {
                     "i:opencomputers:casetop" + tint,
                     "i:opencomputers:casetop" + tint,
                     "i:opencomputers:" + (running ? "casesideon" : "caseside") + tint,
-                    "i:opencomputers:" + (running ? "casefronton!" : "casefront") + tint,
+                    "i:opencomputers:" + (running ? "casefronton" : "casefront") + tint + (running ? "!" : ""),
                     "i:opencomputers:" + (running ? "casebackon" : "caseback") + tint
                 );
             }

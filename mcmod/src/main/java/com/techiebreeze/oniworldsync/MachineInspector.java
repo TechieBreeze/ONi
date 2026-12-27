@@ -197,6 +197,11 @@ public class MachineInspector {
             return inspectForestry(dim, te, nowMs);
         }
 
+        // 3b. Galacticraft / GalaxySpace Machines
+        if (clsName.startsWith("micdoodle8.mods.galacticraft.") || clsName.startsWith("galaxyspace.")) {
+            return inspectGalacticraft(dim, te, nowMs);
+        }
+
         // 4. Key AE2 blocks (Controller / Drive / Crafting CPU)
         if (clsName.startsWith("appeng.tile.")) {
             if (clsName.contains("TileController") || clsName.contains("TileDrive") || clsName.contains("TileCrafting")) {
@@ -505,7 +510,7 @@ public class MachineInspector {
             int maxProgress = 0;
             JsonArray infoArr = new JsonArray();
 
-            // Check Forestry ErrorLogic
+            // Check Forestry ErrorLogic (distinguish normal idle/waiting states from real blocking errors!)
             if (forestryTileClass != null && forestryTileClass.isInstance(te) && forestryGetErrorLogic != null) {
                 try {
                     Object errLogic = forestryGetErrorLogic.invoke(te);
@@ -513,14 +518,25 @@ public class MachineInspector {
                     Object rawStates = mStates != null ? mStates.invoke(errLogic) : null;
                     if (rawStates instanceof Collection) {
                         Collection<?> states = (Collection<?>) rawStates;
-                        if (!states.isEmpty()) {
-                            hasError = true;
-                            int shown = 0;
-                            for (Object st : states) {
-                                if (shown++ >= 4) break;
-                                Method mUnloc = findMethod(st.getClass(), "getUniqueName");
-                                String errName = mUnloc != null ? String.valueOf(mUnloc.invoke(st)) : String.valueOf(st);
-                                infoArr.add(new JsonPrimitive("Warning: " + errName));
+                        int shown = 0;
+                        for (Object st : states) {
+                            Method mUnloc = findMethod(st.getClass(), "getUniqueName");
+                            String errName = mUnloc != null ? String.valueOf(mUnloc.invoke(st)) : String.valueOf(st);
+                            String low = errName.toLowerCase();
+                            boolean isIdleHint = low.contains("norecipe")
+                                || low.contains("noresource")
+                                || low.contains("nopower")
+                                || low.contains("noqueen")
+                                || low.contains("nodrone")
+                                || low.contains("disabledredstone")
+                                || low.contains("notworking")
+                                || low.contains("notalpha")
+                                || low.contains("nofuel");
+                            if (!isIdleHint) {
+                                hasError = true;
+                            }
+                            if (shown++ < 4) {
+                                infoArr.add(new JsonPrimitive((isIdleHint ? "Idle: " : "Alert: ") + errName));
                             }
                         }
                     }
@@ -606,6 +622,74 @@ public class MachineInspector {
                 obj.addProperty("progress", progress);
                 obj.addProperty("maxProgress", maxProgress);
             }
+            if (infoArr.size() > 0) obj.add("info", infoArr);
+            obj.addProperty("updatedAt", nowMs);
+            return obj;
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    private static JsonObject inspectGalacticraft(int dim, TileEntity te, long nowMs) {
+        try {
+            String simple = te.getClass().getSimpleName();
+            // Skip passive pipes, wires, pads, dummy multi-blocks, spawners, chests
+            if (simple.contains("Pipe") || simple.contains("Wire") || simple.contains("Multi")
+                || simple.contains("LandingPad") || simple.contains("Spawner") || simple.contains("Chest")
+                || simple.contains("Meteor") || simple.contains("AirLock") || simple.contains("Dish")) {
+                return null;
+            }
+            String displayName = simple.replace("TileEntity", "GC ");
+            if ("TileEntityOxygenCollector".equals(simple)) displayName = "GC Oxygen Collector (氧气收集器)";
+            else if ("TileEntityOxygenCompressor".equals(simple)) displayName = "GC Oxygen Compressor (氧气压缩机)";
+            else if ("TileEntityOxygenDecompressor".equals(simple)) displayName = "GC Oxygen Decompressor (氧气解压机)";
+            else if ("TileEntityOxygenDistributor".equals(simple)) displayName = "GC Oxygen Bubble Distributor";
+            else if ("TileEntityOxygenSealer".equals(simple)) displayName = "GC Oxygen Sealer (氧气密封器)";
+            else if ("TileEntityFuelLoader".equals(simple)) displayName = "GC Fuel Loader (燃料装载机)";
+            else if ("TileEntityRefinery".equals(simple)) displayName = "GC Refinery (炼油机)";
+            else if ("TileEntityNasaWorkbench".equals(simple)) displayName = "GC NASA Workbench (NASA 工作台)";
+            else if ("TileEntitySolar".equals(simple)) displayName = "GC Solar Panel (太阳能板)";
+            else if ("TileEntityLaunchController".equals(simple)) displayName = "GC Launch Controller (发射控制器)";
+
+            boolean active = false;
+            JsonArray infoArr = new JsonArray();
+            try {
+                Method mStored = findMethod(te.getClass(), "getEnergyStoredGC");
+                Method mMax = findMethod(te.getClass(), "getMaxEnergyStoredGC");
+                if (mStored != null && mMax != null) {
+                    float cur = ((Number) mStored.invoke(te)).floatValue();
+                    float max = ((Number) mMax.invoke(te)).floatValue();
+                    if (max > 0) {
+                        infoArr.add(new JsonPrimitive(String.format("Energy: %.0f / %.0f gJ", cur, max)));
+                        if (cur > 0) active = true;
+                    }
+                }
+            } catch (Throwable ignored) {}
+            try {
+                Method mOxy = findMethod(te.getClass(), "getOxygenStored");
+                Method mMaxOxy = findMethod(te.getClass(), "getMaxOxygenStored");
+                if (mOxy != null && mMaxOxy != null) {
+                    int cur = ((Number) mOxy.invoke(te)).intValue();
+                    int max = ((Number) mMaxOxy.invoke(te)).intValue();
+                    if (max > 0) {
+                        infoArr.add(new JsonPrimitive("Oxygen: " + cur + " / " + max));
+                    }
+                }
+            } catch (Throwable ignored) {}
+
+            int meta = te.getBlockMetadata();
+            int facing = (meta & 3) + 2;
+            JsonObject obj = new JsonObject();
+            obj.addProperty("id", dim + ":" + te.xCoord + ":" + te.yCoord + ":" + te.zCoord);
+            obj.addProperty("dim", dim);
+            obj.addProperty("x", te.xCoord);
+            obj.addProperty("y", te.yCoord);
+            obj.addProperty("z", te.zCoord);
+            obj.addProperty("name", displayName);
+            obj.addProperty("kind", "galacticraft");
+            obj.addProperty("facing", facing);
+            obj.addProperty("active", active);
+            obj.addProperty("hasError", false);
             if (infoArr.size() > 0) obj.add("info", infoArr);
             obj.addProperty("updatedAt", nowMs);
             return obj;
