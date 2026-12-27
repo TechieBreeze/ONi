@@ -11,6 +11,7 @@ import java.util.Set;
 
 import net.minecraft.block.Block;
 import net.minecraft.tileentity.TileEntity;
+import net.minecraft.tileentity.TileEntitySign;
 import net.minecraftforge.common.util.ForgeDirection;
 
 import com.google.gson.JsonArray;
@@ -649,7 +650,19 @@ public class TileVisualInspector {
         if (tfTrophyClass != null && tfTrophyClass.isInstance(te)) {
             return inspectTfTrophy(te, localIdx);
         }
+        if (te instanceof TileEntitySign) {
+            return inspectSign((TileEntitySign) te, localIdx);
+        }
         String clsName = te.getClass().getName();
+        if ("jds.bibliocraft.tileentities.TileEntityClipboard".equals(clsName)) {
+            return inspectClipboard(te, localIdx);
+        }
+        if (clsName.startsWith("thaumcraft.common.tiles.")) {
+            return inspectThaumcraftTile(te, localIdx);
+        }
+        if ("vazkii.botania.common.block.tile.mana.TileSpreader".equals(clsName)) {
+            return inspectBotaniaSpreader(te, localIdx);
+        }
         if (clsName.startsWith("li.cil.oc.common.tileentity.")) {
             return inspectOpenComputers(te, localIdx);
         }
@@ -1272,6 +1285,154 @@ public class TileVisualInspector {
         }
     }
 
+    private static JsonObject inspectSign(TileEntitySign te, int localIdx) {
+        try {
+            String[] lines = te.signText;
+            JsonArray arr = new JsonArray();
+            boolean anyText = false;
+            if (lines != null) {
+                for (int i = 0; i < Math.min(4, lines.length); i++) {
+                    String s = lines[i] != null ? lines[i] : "";
+                    if (!s.trim().isEmpty()) anyText = true;
+                    arr.add(new JsonPrimitive(s));
+                }
+            }
+            boolean isWall = false;
+            Block blk = te.getBlockType();
+            if (blk != null) {
+                try {
+                    Field fStanding = findDeclaredField(blk.getClass(), "standing");
+                    if (fStanding != null) {
+                        isWall = !Boolean.TRUE.equals(fStanding.get(blk));
+                    } else {
+                        String reg = Block.blockRegistry.getNameForObject(blk);
+                        if (reg != null && reg.toLowerCase().contains("wall")) isWall = true;
+                    }
+                } catch (Throwable ignored) {}
+            }
+            JsonObject obj = new JsonObject();
+            obj.addProperty("idx", localIdx);
+            obj.addProperty("type", "te_faces");
+            obj.addProperty("model", "sign");
+            obj.addProperty("facing", te.getBlockMetadata() & 15);
+            obj.addProperty("signWall", isWall);
+            if (anyText) obj.add("signLines", arr);
+            return obj;
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    private static JsonObject inspectClipboard(TileEntity te, int localIdx) {
+        try {
+            int angle = 0;
+            try {
+                Method mAngle = findMethod(te.getClass(), "getAngle");
+                if (mAngle != null) {
+                    Object v = mAngle.invoke(te);
+                    if (v instanceof Number) angle = ((Number) v).intValue();
+                } else {
+                    Field f = findDeclaredField(te.getClass(), "angle");
+                    if (f != null) angle = ((Number) f.get(te)).intValue();
+                }
+            } catch (Throwable ignored) {}
+
+            JsonArray lines = new JsonArray();
+            boolean anyText = false;
+            try {
+                Field fTitle = findDeclaredField(te.getClass(), "titletext");
+                if (fTitle != null) {
+                    Object t = fTitle.get(te);
+                    if (t instanceof String && !((String) t).trim().isEmpty()) {
+                        lines.add(new JsonPrimitive((String) t));
+                        anyText = true;
+                    }
+                }
+                for (int i = 0; i < 9; i++) {
+                    Field fb = findDeclaredField(te.getClass(), "button" + i + "text");
+                    if (fb != null) {
+                        Object t = fb.get(te);
+                        if (t instanceof String && !((String) t).trim().isEmpty()) {
+                            lines.add(new JsonPrimitive((String) t));
+                            anyText = true;
+                        }
+                    }
+                }
+            } catch (Throwable ignored) {}
+
+            JsonObject obj = new JsonObject();
+            obj.addProperty("idx", localIdx);
+            obj.addProperty("type", "te_faces");
+            obj.addProperty("model", "clipboard");
+            obj.addProperty("facing", angle & 3);
+            if (anyText) obj.add("signLines", lines);
+            return obj;
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    private static JsonObject inspectThaumcraftTile(TileEntity te, int localIdx) {
+        try {
+            String simple = te.getClass().getSimpleName();
+            if ("TileAlembic".equals(simple)) {
+                int f = 3;
+                Field ff = findDeclaredField(te.getClass(), "facing");
+                if (ff != null) f = parseFacing(ff.get(te));
+                JsonObject obj = new JsonObject();
+                obj.addProperty("idx", localIdx);
+                obj.addProperty("type", "te_faces");
+                obj.addProperty("model", "tc_alembic");
+                obj.addProperty("facing", f);
+                return obj;
+            }
+            if ("TileThaumatorium".equals(simple)) {
+                int f = 3;
+                Field ff = findDeclaredField(te.getClass(), "facing");
+                if (ff != null) f = parseFacing(ff.get(te));
+                JsonObject obj = new JsonObject();
+                obj.addProperty("idx", localIdx);
+                obj.addProperty("type", "te_faces");
+                obj.addProperty("model", "tc_thaumatorium");
+                obj.addProperty("facing", f);
+                return obj;
+            }
+            if ("TileInfusionPillar".equals(simple)) {
+                int ori = 0;
+                Field fo = findDeclaredField(te.getClass(), "orientation");
+                if (fo != null) ori = ((Number) fo.get(te)).intValue();
+                JsonObject obj = new JsonObject();
+                obj.addProperty("idx", localIdx);
+                obj.addProperty("type", "te_faces");
+                obj.addProperty("model", "tc_pillar");
+                obj.addProperty("facing", ori);
+                return obj;
+            }
+            return null;
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    private static JsonObject inspectBotaniaSpreader(TileEntity te, int localIdx) {
+        try {
+            float rx = 0f, ry = 0f;
+            Field fx = findDeclaredField(te.getClass(), "rotationX");
+            Field fy = findDeclaredField(te.getClass(), "rotationY");
+            if (fx != null) rx = ((Number) fx.get(te)).floatValue();
+            if (fy != null) ry = ((Number) fy.get(te)).floatValue();
+            JsonObject obj = new JsonObject();
+            obj.addProperty("idx", localIdx);
+            obj.addProperty("type", "te_faces");
+            obj.addProperty("model", "bot_spreader");
+            obj.addProperty("rotX", rx);
+            obj.addProperty("rotY", ry);
+            return obj;
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
     private static JsonObject inspectForestryMachine(TileEntity te, int localIdx) {
         try {
             String simple = te.getClass().getSimpleName();
@@ -1302,14 +1463,9 @@ public class TileVisualInspector {
                 return buildFacingFaces(localIdx, dir, "i:forestry:raintank.0", "i:forestry:raintank.0", "i:forestry:raintank.1", "i:forestry:raintank.1", null);
             }
             if (simple.startsWith("TileAlveary")) {
-                String side = "i:forestry:apiculture/alveary.plain";
-                if (simple.contains("Swarmer")) side = "i:forestry:apiculture/alveary.swarmer.off";
-                else if (simple.contains("Fan")) side = "i:forestry:apiculture/alveary.fan.off";
-                else if (simple.contains("Heater")) side = "i:forestry:apiculture/alveary.heater.off";
-                else if (simple.contains("Hygro")) side = "i:forestry:apiculture/alveary.valve";
-                else if (simple.contains("Stabiliser")) side = "i:forestry:apiculture/alveary.stabiliser";
-                else if (simple.contains("Sieve")) side = "i:forestry:apiculture/alveary.sieve";
-                return buildFacingFaces(localIdx, dir, "i:forestry:apiculture/alveary.bottom", "i:forestry:apiculture/alveary.bottom", side, side, null);
+                // Do NOT override with static te_faces! Let frontend render real 3x3x3 connected top-band
+                // (alveary.left / alveary.entrance / alveary.right) and exact meta 2..7 alveary blocks.
+                return null;
             }
 
             String factoryKey = null;

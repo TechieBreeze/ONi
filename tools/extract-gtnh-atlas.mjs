@@ -1219,16 +1219,25 @@ function buildModdedBlockRules(texIndex, existingRules, extraBlockIds) {
     blocks["Forestry:alveary:5"] = { top: forAlvBot, bottom: forAlvBot, side: forAlvValve }
     blocks["Forestry:alveary:6"] = { top: forAlvBot, bottom: forAlvBot, side: forAlvStab }
     blocks["Forestry:alveary:7"] = { top: forAlvBot, bottom: forAlvBot, side: forAlvSieve }
-    const ebMutator = pick(["forestry"], [/^apiculture\/alveary\.mutator\.off$/i]) || forAlvPlain
-    const ebFrame = pick(["forestry"], [/^apiculture\/alveary\.framehousing\.off$/i]) || forAlvPlain
+    // ExtraBees Alveary extensions (meta 0..7) use REAL 64x32 Techne ModelBlock sheets sliced into 16x16 faces!
+    const ebMetaNames = [
+      "mutator",      // 0: AlvearyMutator.png
+      "frame",        // 1: AlvearyFrame.png
+      "rainshield",   // 2: AlvearyRainShield.png
+      "lighting",     // 3: AlvearyLighting.png
+      "stimulator",   // 4: AlvearyStimulator.png
+      "hatchery",     // 5: AlvearyHatchery.png
+      "transmission", // 6: AlvearyTransmission.png
+      "unlighting",   // 7: AlvearyUnlighting.png
+    ]
     blocks["ExtraBees:alveary"] = { top: forAlvBot, bottom: forAlvBot, side: forAlvPlain }
-    blocks["ExtraBees:alveary:0"] = { top: forAlvBot, bottom: forAlvBot, side: ebMutator }
-    blocks["ExtraBees:alveary:1"] = { top: forAlvBot, bottom: forAlvBot, side: ebFrame }
-    blocks["ExtraBees:alveary:2"] = { top: forAlvBot, bottom: forAlvBot, side: forAlvPlain }
-    blocks["ExtraBees:alveary:3"] = { top: forAlvBot, bottom: forAlvBot, side: forAlvPlain }
-    blocks["ExtraBees:alveary:4"] = { top: forAlvBot, bottom: forAlvBot, side: ebMutator }
-    blocks["ExtraBees:alveary:5"] = { top: forAlvBot, bottom: forAlvBot, side: forAlvSwarm }
-    blocks["ExtraBees:alveary:6"] = { top: forAlvBot, bottom: forAlvBot, side: ebFrame }
+    for (let mi = 0; mi < ebMetaNames.length; mi++) {
+      const nm = ebMetaNames[mi]
+      const tTop = texIndex.has(`extrabees:alveary_${nm}_top`) ? `extrabees:alveary_${nm}_top` : forAlvBot
+      const tBot = texIndex.has(`extrabees:alveary_${nm}_bottom`) ? `extrabees:alveary_${nm}_bottom` : tTop
+      const tSide = texIndex.has(`extrabees:alveary_${nm}_side`) ? `extrabees:alveary_${nm}_side` : forAlvPlain
+      blocks[`ExtraBees:alveary:${mi}`] = { top: tTop, bottom: tBot, side: tSide }
+    }
   }
   const hiveSide = pick(["forestry"], [/^beehives\/beehive\.1\.side$/i])
   const hiveTop = pick(["forestry"], [/^beehives\/beehive\.1\.top$/i]) || hiveSide
@@ -2073,6 +2082,108 @@ async function main() {
         } catch {}
         continue
       }
+      // Also composite seamless Vanilla Double Chest left/right 16x16 faces from 128x64 entity sheets!
+      const dcm = entry.name.match(/^assets\/minecraft\/textures\/entity\/chest\/(normal|trapped)_double\.png$/i)
+      if (dcm) {
+        try {
+          const rawPng = entry.readData()
+          const dec = rawPng ? decodePng(rawPng) : null
+          if (dec && dec.width >= 128 && dec.height >= 64) {
+            const kind = dcm[1].toLowerCase()
+            const sxScale = dec.width / 128
+            const syScale = dec.height / 64
+            const sample = (sx, sy) => {
+              const px = Math.max(0, Math.min(dec.width - 1, Math.floor(sx * sxScale)))
+              const py = Math.max(0, Math.min(dec.height - 1, Math.floor(sy * syScale)))
+              const o = (py * dec.width + px) * 4
+              return [dec.rgba[o], dec.rgba[o + 1], dec.rgba[o + 2], dec.rgba[o + 3]]
+            }
+            const makeFace = (fn) => {
+              const out = new Uint8Array(TILE_SIZE * TILE_SIZE * 4)
+              for (let y = 0; y < 16; y++) {
+                for (let x = 0; x < 16; x++) {
+                  const [r, g, b, a] = fn(x, y)
+                  const o = (y * 16 + x) * 4
+                  out[o] = r; out[o + 1] = g; out[o + 2] = b; out[o + 3] = a
+                }
+              }
+              return out
+            }
+            // Double chest width = 30px (left 15px, right 15px), depth = 14px
+            const topL = makeFace((x, y) => sample(14 + Math.min(14, Math.floor((x * 15) / 16)), Math.min(13, Math.floor((y * 14) / 16))))
+            const topR = makeFace((x, y) => sample(29 + Math.min(14, Math.floor((x * 15) / 16)), Math.min(13, Math.floor((y * 14) / 16))))
+            const frontL = makeFace((x, y) => {
+              const u = 14 + Math.min(14, Math.floor((x * 15) / 16))
+              if (y < 5) return sample(u, 14 + y)
+              if (y === 5) return sample(u, 18)
+              return sample(u, 33 + Math.min(9, y - 6))
+            })
+            const frontR = makeFace((x, y) => {
+              const u = 29 + Math.min(14, Math.floor((x * 15) / 16))
+              if (y < 5) return sample(u, 14 + y)
+              if (y === 5) return sample(u, 18)
+              return sample(u, 33 + Math.min(9, y - 6))
+            })
+            const backL = makeFace((x, y) => {
+              const u = 58 + Math.min(14, Math.floor((x * 15) / 16))
+              if (y < 5) return sample(u, 14 + y)
+              if (y === 5) return sample(u, 18)
+              return sample(u, 33 + Math.min(9, y - 6))
+            })
+            const backR = makeFace((x, y) => {
+              const u = 73 + Math.min(14, Math.floor((x * 15) / 16))
+              if (y < 5) return sample(u, 14 + y)
+              if (y === 5) return sample(u, 18)
+              return sample(u, 33 + Math.min(9, y - 6))
+            })
+            texIndex.set(`minecraft:chest_${kind}_dbl_top_l`, { rgba16: topL, ...analyzeTileAlpha(topL) })
+            texIndex.set(`minecraft:chest_${kind}_dbl_top_r`, { rgba16: topR, ...analyzeTileAlpha(topR) })
+            texIndex.set(`minecraft:chest_${kind}_dbl_front_l`, { rgba16: frontL, ...analyzeTileAlpha(frontL) })
+            texIndex.set(`minecraft:chest_${kind}_dbl_front_r`, { rgba16: frontR, ...analyzeTileAlpha(frontR) })
+            texIndex.set(`minecraft:chest_${kind}_dbl_back_l`, { rgba16: backL, ...analyzeTileAlpha(backL) })
+            texIndex.set(`minecraft:chest_${kind}_dbl_back_r`, { rgba16: backR, ...analyzeTileAlpha(backR) })
+            parsedPngs += 6
+          }
+        } catch {}
+        continue
+      }
+      // Also slice ExtraBees 64x32 Techne ModelBlock Alveary textures into authentic 16x16 top/bottom/side tiles!
+      const ebm = entry.name.match(/^assets\/extrabees\/textures\/tile\/alveary\/Alveary([A-Za-z0-9_]+)\.png$/i)
+      if (ebm) {
+        try {
+          const rawPng = entry.readData()
+          const dec = rawPng ? decodePng(rawPng) : null
+          if (dec && dec.width >= 64 && dec.height >= 32) {
+            const name = ebm[1].toLowerCase()
+            const sxScale = dec.width / 64
+            const syScale = dec.height / 32
+            const slice16 = (ox, oy) => {
+              const out = new Uint8Array(TILE_SIZE * TILE_SIZE * 4)
+              for (let y = 0; y < 16; y++) {
+                for (let x = 0; x < 16; x++) {
+                  const px = Math.max(0, Math.min(dec.width - 1, Math.floor((ox + x) * sxScale)))
+                  const py = Math.max(0, Math.min(dec.height - 1, Math.floor((oy + y) * syScale)))
+                  const srcO = (py * dec.width + px) * 4
+                  const dstO = (y * 16 + x) * 4
+                  out[dstO] = dec.rgba[srcO]
+                  out[dstO + 1] = dec.rgba[srcO + 1]
+                  out[dstO + 2] = dec.rgba[srcO + 2]
+                  out[dstO + 3] = 255
+                }
+              }
+              return out
+            }
+            const topRgba = slice16(16, 0)
+            const botRgba = slice16(32, 0)
+            const sideRgba = slice16(16, 16)
+            texIndex.set(`extrabees:alveary_${name}_top`, { rgba16: topRgba, ...analyzeTileAlpha(topRgba) })
+            texIndex.set(`extrabees:alveary_${name}_bottom`, { rgba16: botRgba, ...analyzeTileAlpha(botRgba) })
+            texIndex.set(`extrabees:alveary_${name}_side`, { rgba16: sideRgba, ...analyzeTileAlpha(sideRgba) })
+            parsedPngs += 3
+          }
+        } catch {}
+        continue
+      }
 
       const m = entry.name.match(/^assets\/([^/]+)\/textures\/blocks\/(.+)\.png$/i)
       if (!m) continue
@@ -2229,6 +2340,7 @@ async function main() {
       k.startsWith("forestry:wood/") ||
       k.startsWith("forestry:leaves/") ||
       k.startsWith("forestry:apiculture/") ||
+      k.startsWith("extrabees:") ||
       /^forestry:(apiary|beehouse|carpenter|centrifuge|squeezer|fermenter|still|bottler|moistener|fabricator|raintank|worktable|analyzer)/.test(k) ||
       k.startsWith("opencomputers:") ||
       k.startsWith("vendingmachine:") ||

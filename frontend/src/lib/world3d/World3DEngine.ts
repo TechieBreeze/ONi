@@ -6,8 +6,10 @@ import type { CameraMode, ShaderMode } from "../../stores/useWorldStore"
 import {
   buildSubChunkGeometry,
   decodeSubChunk,
+  type CustomModelInstance,
   type DecodedSubChunk,
   type ForestryMachineInstance,
+  type SignTextInstance,
   type TrophyInstance,
 } from "./chunkMesher"
 import { TextureAtlasManager, type AtlasStatusInfo } from "./textureAtlas"
@@ -193,6 +195,8 @@ export class World3DEngine {
   private ocScreenGroup = new THREE.Group()
   private forestryGroup = new THREE.Group()
   private trophyGroup = new THREE.Group()
+  private customModelGroup = new THREE.Group()
+  private signTextGroup = new THREE.Group()
   private playerGroup = new THREE.Group()
   private entityGroup = new THREE.Group()
   private skyDome: ReturnType<typeof createSkyDome>
@@ -204,6 +208,8 @@ export class World3DEngine {
   private modelMaterialCache = new Map<string, THREE.MeshLambertMaterial>()
   private forestryEntries = new Map<string, ForestryRenderEntry>()
   private trophyEntries = new Map<string, ForestryRenderEntry>()
+  private customModelEntries = new Map<string, ForestryRenderEntry>()
+  private signTextEntries = new Map<string, { group: THREE.Group; texture: THREE.CanvasTexture; digest: string }>()
 
   private hemiLight: THREE.HemisphereLight
   private sunLight: THREE.DirectionalLight
@@ -333,6 +339,8 @@ export class World3DEngine {
     this.scene.add(this.ocScreenGroup)
     this.scene.add(this.forestryGroup)
     this.scene.add(this.trophyGroup)
+    this.scene.add(this.customModelGroup)
+    this.scene.add(this.signTextGroup)
     this.scene.add(this.playerGroup)
     this.scene.add(this.entityGroup)
 
@@ -607,6 +615,218 @@ export class World3DEngine {
           group.add(clone)
         })
       }
+    }
+  }
+
+  private renderSignLinesToCanvas(lines: string[], isClipboard = false): HTMLCanvasElement {
+    const canvas = document.createElement("canvas")
+    canvas.width = isClipboard ? 256 : 512
+    canvas.height = isClipboard ? 320 : 256
+    const ctx = canvas.getContext("2d")!
+    ctx.clearRect(0, 0, canvas.width, canvas.height)
+    ctx.fillStyle = "#18120c"
+    ctx.textBaseline = "middle"
+    if (isClipboard) {
+      ctx.textAlign = "left"
+      const maxRows = Math.min(10, lines.length)
+      const rowH = canvas.height / Math.max(6, maxRows + 1)
+      ctx.font = `700 ${Math.floor(rowH * 0.56)}px system-ui, "Microsoft YaHei", sans-serif`
+      for (let i = 0; i < maxRows; i++) {
+        const txt = (lines[i] || "").replace(/§./g, "").trim()
+        if (txt) ctx.fillText(txt.slice(0, 22), 18, 22 + i * rowH)
+      }
+    } else {
+      ctx.textAlign = "center"
+      const fontSize = 42
+      ctx.font = `700 ${fontSize}px system-ui, "Microsoft YaHei", "PingFang SC", sans-serif`
+      const rowH = canvas.height / 4
+      for (let i = 0; i < Math.min(4, lines.length); i++) {
+        const txt = (lines[i] || "").replace(/§./g, "").trim()
+        if (!txt) continue
+        // Subtle light halo so dark sign text stays crisp even on dark Spruce signs
+        ctx.strokeStyle = "rgba(255, 245, 225, 0.25)"
+        ctx.lineWidth = 3
+        ctx.strokeText(txt, canvas.width / 2, rowH * (i + 0.5), canvas.width - 24)
+        ctx.fillText(txt, canvas.width / 2, rowH * (i + 0.5), canvas.width - 24)
+      }
+    }
+    return canvas
+  }
+
+  private syncSigns() {
+    const active = new Map<string, SignTextInstance>()
+    for (const dec of this.decodedChunks.values()) {
+      for (const inst of dec.signs) {
+        active.set(`${inst.x}:${inst.y}:${inst.z}`, inst)
+      }
+    }
+    for (const [k, entry] of this.signTextEntries.entries()) {
+      if (!active.has(k)) {
+        entry.texture.dispose()
+        this.disposeGroup(entry.group)
+        this.signTextGroup.remove(entry.group)
+        this.signTextEntries.delete(k)
+      }
+    }
+    for (const [k, inst] of active.entries()) {
+      const digest = `${inst.isWall ? 1 : 0}:${inst.meta}:${inst.lines.join("|")}`
+      const existing = this.signTextEntries.get(k)
+      if (existing && existing.digest === digest) continue
+      if (existing) {
+        existing.texture.dispose()
+        this.disposeGroup(existing.group)
+        this.signTextGroup.remove(existing.group)
+        this.signTextEntries.delete(k)
+      }
+
+      const canvas = this.renderSignLinesToCanvas(inst.lines, false)
+      const texture = new THREE.CanvasTexture(canvas)
+      texture.colorSpace = THREE.SRGBColorSpace
+      const mat = new THREE.MeshBasicMaterial({ map: texture, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1 })
+      const mesh = new THREE.Mesh(new THREE.PlaneGeometry(0.86, 0.44), mat)
+      const group = new THREE.Group()
+      if (inst.isWall) {
+        const m = inst.meta & 7
+        group.position.set(inst.x + 0.5, inst.y + 0.53, inst.z + 0.5)
+        if (m === 2) {
+          mesh.position.set(0, 0, 0.412)
+          mesh.rotation.y = Math.PI
+        } else if (m === 3) {
+          mesh.position.set(0, 0, -0.412)
+          mesh.rotation.y = 0
+        } else if (m === 4) {
+          mesh.position.set(0.412, 0, 0)
+          mesh.rotation.y = -Math.PI / 2
+        } else {
+          mesh.position.set(-0.412, 0, 0)
+          mesh.rotation.y = Math.PI / 2
+        }
+      } else {
+        // Standing sign: center at (x+0.5, y+0.80, z+0.5), yaw = -meta * 22.5°
+        group.position.set(inst.x + 0.5, inst.y + 0.8, inst.z + 0.5)
+        group.rotation.y = -((inst.meta & 15) * Math.PI) / 8
+        mesh.position.set(0, 0, 0.048)
+      }
+      group.add(mesh)
+      this.signTextGroup.add(group)
+      this.signTextEntries.set(k, { group, texture, digest })
+    }
+  }
+
+  private syncCustomModels() {
+    const active = new Map<string, CustomModelInstance>()
+    for (const dec of this.decodedChunks.values()) {
+      for (const inst of dec.customModels) {
+        active.set(`${inst.x}:${inst.y}:${inst.z}`, inst)
+      }
+    }
+    for (const [k, entry] of this.customModelEntries.entries()) {
+      if (!active.has(k)) {
+        this.disposeGroup(entry.group)
+        this.customModelGroup.remove(entry.group)
+        this.customModelEntries.delete(k)
+      }
+    }
+    if (!this.httpBase) return
+
+    const shadowsOn = this.shaderMode !== "off"
+    const MODEL_SPEC: Record<string, { obj: string; png: string; alphaTest?: number }> = {
+      clipboard: { obj: "clipboard.obj", png: "clipboard.png", alphaTest: 0.1 },
+      tt_repairer: { obj: "tt_repairer.obj", png: "tt_repairer.png", alphaTest: 0.1 },
+      tc_alembic: { obj: "tc_alembic.obj", png: "tc_alembic.png", alphaTest: 0.1 },
+      tc_thaumatorium: { obj: "tc_thaumatorium.obj", png: "tc_thaumatorium.png", alphaTest: 0.1 },
+      tc_pillar: { obj: "tc_pillar.obj", png: "tc_pillar.png", alphaTest: 0.1 },
+      tc_node_stabilizer: { obj: "tc_node_stabilizer.obj", png: "tc_node_stabilizer.png", alphaTest: 0.1 },
+      tc_node_converter: { obj: "tc_node_stabilizer.obj", png: "tc_node_converter.png", alphaTest: 0.1 },
+      tc_table: { obj: "tc_table.obj", png: "tc_table.png", alphaTest: 0.1 },
+      tc_arcane_workbench: { obj: "tc_arcane_workbench.obj", png: "tc_worktable.png", alphaTest: 0.1 },
+      tc_research_table: { obj: "tc_research_table.obj", png: "tc_restable.png", alphaTest: 0.1 },
+      bot_pool: { obj: "bot_pool.obj", png: "bot_pool.png", alphaTest: 0.1 },
+      bot_spreader: { obj: "bot_spreader.obj", png: "bot_spreader.png", alphaTest: 0.1 },
+      bot_altar: { obj: "bot_altar.obj", png: "bot_altar.png", alphaTest: 0.1 },
+    }
+
+    for (const [k, inst] of active.entries()) {
+      const spec = MODEL_SPEC[inst.model]
+      if (!spec) continue
+      const digest = `${inst.model}:${inst.meta}:${inst.facing}:${inst.rotX ?? 0}:${inst.rotY ?? 0}:${(inst.signLines || []).join("|")}`
+      const existing = this.customModelEntries.get(k)
+      if (existing && existing.digest === digest) continue
+      if (existing) {
+        this.disposeGroup(existing.group)
+        this.customModelGroup.remove(existing.group)
+        this.customModelEntries.delete(k)
+      }
+
+      const group = new THREE.Group()
+      group.position.set(inst.x + 0.5, inst.y, inst.z + 0.5)
+
+      if (inst.model === "clipboard") {
+        // Exact TileEntityClipboardRenderer: rotate by angle (0=180°, 1=90°, 2=0°, 3=-90°), then translate(-0.5, 0, 0)
+        const ang = inst.facing & 3
+        group.rotation.y = ang === 0 ? Math.PI : ang === 1 ? Math.PI / 2 : ang === 3 ? -Math.PI / 2 : 0
+      } else if (inst.model === "tc_thaumatorium" || inst.model === "tc_alembic") {
+        const f = inst.facing
+        group.rotation.y = f === 2 ? Math.PI : f === 4 ? -Math.PI / 2 : f === 5 ? Math.PI / 2 : 0
+      } else if (inst.model === "tc_pillar") {
+        const ori = inst.facing
+        group.rotation.y = ori === 1 ? Math.PI / 2 : ori === 2 ? -Math.PI / 2 : ori === 3 ? Math.PI : 0
+      } else if (inst.model === "tc_research_table") {
+        // tc_research_table.obj spans x in [-1.5, +0.5]:
+        // meta 4 extends to -X (rotY=0), meta 5 extends to +X (rotY=PI), meta 2 -> -Z (-PI/2), meta 3 -> +Z (+PI/2)
+        const m = inst.meta
+        group.rotation.y = m === 4 ? 0 : m === 5 ? Math.PI : m === 2 ? -Math.PI / 2 : Math.PI / 2
+      } else if (inst.model === "tc_node_converter") {
+        // Node Transducer hangs upside down above the node!
+        group.position.y = inst.y + 1.0
+        group.rotation.x = Math.PI
+      } else if (inst.model === "bot_spreader") {
+        group.position.y = inst.y + 0.5
+        group.rotation.order = "YXZ"
+        group.rotation.y = (((inst.rotX ?? 0) + 90) * Math.PI) / 180
+        group.rotation.x = ((inst.rotY ?? 0) * Math.PI) / 180
+      } else if (inst.model === "tt_repairer") {
+        const f = inst.meta & 7
+        group.rotation.y = f === 2 ? Math.PI : f === 4 ? -Math.PI / 2 : f === 5 ? Math.PI / 2 : 0
+      }
+
+      this.customModelGroup.add(group)
+      const entry: ForestryRenderEntry = { group, digest }
+      this.customModelEntries.set(k, entry)
+
+      this.loadObjTemplate(spec.obj).then((tpl) => {
+        if (this.customModelEntries.get(k) !== entry || !tpl) return
+        const mat = this.getModelMaterial(spec.png, spec.alphaTest ?? 0)
+        const clone = tpl.clone(true)
+        clone.traverse((c) => {
+          if (c instanceof THREE.Mesh) {
+            c.material = mat
+            c.castShadow = shadowsOn
+            c.receiveShadow = shadowsOn
+            c.userData.sharedGeometry = true
+          }
+        })
+        if (inst.model === "clipboard") {
+          clone.position.x = -0.5
+          if (inst.signLines && inst.signLines.length > 0) {
+            const canvas = this.renderSignLinesToCanvas(inst.signLines, true)
+            const tex = new THREE.CanvasTexture(canvas)
+            tex.colorSpace = THREE.SRGBColorSpace
+            const tMesh = new THREE.Mesh(
+              new THREE.PlaneGeometry(0.56, 0.7),
+              new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false })
+            )
+            tMesh.position.set(-0.432, 0.48, 0)
+            tMesh.rotation.y = Math.PI / 2
+            group.add(tMesh)
+          }
+        } else if (inst.model === "tc_alembic") {
+          clone.position.y = 0.25
+        } else if (inst.model === "bot_spreader") {
+          clone.position.y = -0.44
+        }
+        group.add(clone)
+      })
     }
   }
 
@@ -1348,10 +1568,12 @@ export class World3DEngine {
       }
     }
 
-    // 2b. Sync Live OpenComputers Multi-Block Screens, Forestry RenderMachine & Real Trophy 3D Models
+    // 2b. Sync Live OpenComputers Multi-Block Screens, Forestry RenderMachine, Trophies, Signs & Magic/Biblio Models
     this.syncOcScreens(selectedDim, machines)
     this.syncForestryMachines()
     this.syncTrophies()
+    this.syncSigns()
+    this.syncCustomModels()
 
     // 3. Sync Online Players
     const activePlayers = new Set<string>()
@@ -1879,6 +2101,11 @@ export class World3DEngine {
     }
     for (const entry of this.forestryEntries.values()) this.disposeGroup(entry.group)
     for (const entry of this.trophyEntries.values()) this.disposeGroup(entry.group)
+    for (const entry of this.customModelEntries.values()) this.disposeGroup(entry.group)
+    for (const entry of this.signTextEntries.values()) {
+      entry.texture.dispose()
+      this.disposeGroup(entry.group)
+    }
     for (const entry of this.playerEntries.values()) this.disposeGroup(entry.group)
     for (const entry of this.entityEntries.values()) this.disposeGroup(entry.group)
     for (const mat of this.modelMaterialCache.values()) {

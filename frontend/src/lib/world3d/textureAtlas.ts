@@ -96,6 +96,7 @@ export type BlockShape =
   | "forestry_machine"
   | "launch_pad"
   | "nasa_workbench"
+  | "custom_model"
 
 export interface ResolvedBlockAppearance {
   /** 0:+Y(top), 1:-Y(bottom), 2:+X(east), 3:-X(west), 4:+Z(south), 5:-Z(north) */
@@ -200,9 +201,29 @@ export function classifyBlockShape(blockId: string): { shape: BlockShape; meta: 
     return { shape: "aura_node", meta }
   }
 
-  // 1b. Non-full specialized 3D models (Forestry TESR, Launch Pad, NASA Workbench, Trash Can, Trophies, Skulls, Faucet, Jars, Pedestals)
+  // 1b. Non-full specialized 3D models (Forestry TESR, Launch Pad, NASA Workbench, Trash Can, Trophies, Skulls, Faucet, Jars, Pedestals, BiblioCraft, Thaumcraft, ThaumicTinkerer, Botania)
   if (lower === "forestry:factory") {
     return { shape: "forestry_machine", meta }
+  }
+  if (
+    lower === "bibliocraft:biblioclipboard" ||
+    lower === "thaumictinkerer:repairer" ||
+    (lower === "thaumcraft:blockmetaldevice" && (meta === 1 || meta === 10)) ||
+    (lower === "thaumcraft:blockstonedevice" && (meta === 3 || meta === 9 || meta === 11)) ||
+    (lower === "thaumcraft:blocktable" && (meta === 0 || (meta >= 2 && meta <= 5) || meta === 15)) ||
+    lower === "botania:pool" ||
+    lower === "botania:spreader" ||
+    lower === "botania:altar"
+  ) {
+    return { shape: "custom_model", meta }
+  }
+  // 2-block multiblock dummy halves whose primary block already renders the full 2-block .obj model!
+  if (
+    (lower === "thaumcraft:blockmetaldevice" && meta === 11) ||
+    (lower === "thaumcraft:blockstonedevice" && meta === 4) ||
+    (lower === "thaumcraft:blocktable" && meta >= 6 && meta <= 9)
+  ) {
+    return { shape: "invisible", meta }
   }
   if (
     lower === "galacticraftcore:tile.landingpad" ||
@@ -250,7 +271,7 @@ export function classifyBlockShape(blockId: string): { shape: BlockShape; meta: 
   if (lower === "minecraft:lever") {
     return { shape: "lever", meta }
   }
-  if (lower === "minecraft:wall_sign" || (lower.startsWith("etfuturum:sign_") && meta >= 2 && meta <= 5)) {
+  if (lower === "minecraft:wall_sign" || (lower.includes("wall_sign") && lower.startsWith("etfuturum:"))) {
     return { shape: "sign_wall", meta }
   }
   if (lower === "minecraft:standing_sign" || lower.startsWith("etfuturum:sign_")) {
@@ -259,13 +280,9 @@ export function classifyBlockShape(blockId: string): { shape: BlockShape; meta: 
   if (lower === "minecraft:cauldron" || (lower === "thaumcraft:blockmetaldevice" && meta === 0)) {
     return { shape: "cauldron", meta }
   }
-  if (lower === "botania:pool") {
-    return { shape: "mana_pool", meta }
-  }
   if (
     (lower === "thaumcraft:blockmetaldevice" && (meta === 2 || meta === 7 || meta === 8)) ||
-    (lower === "thaumcraft:blockstonedevice" && meta === 2) ||
-    lower === "botania:spreader"
+    (lower === "thaumcraft:blockstonedevice" && meta === 2)
   ) {
     return { shape: "lantern", meta }
   }
@@ -278,10 +295,7 @@ export function classifyBlockShape(blockId: string): { shape: BlockShape; meta: 
   if (lower === "thaumcraft:blockjar" || lower === "magicbees:effectjar") {
     return { shape: "jar", meta }
   }
-  if (
-    (lower === "thaumcraft:blockstonedevice" && (meta === 1 || meta === 3 || meta === 11)) ||
-    lower === "botania:altar"
-  ) {
+  if (lower === "thaumcraft:blockstonedevice" && meta === 1) {
     return { shape: "pedestal", meta }
   }
 
@@ -912,13 +926,16 @@ export class TextureAtlasManager {
     const { base, meta } = parseBlockMeta(blockId)
     const lower = base.toLowerCase()
 
-    // Forestry 3x3x3 Alveary real side panels: left corner, center plain, right corner, top entrance!
+    // Forestry 3x3x3 Alveary real side panels: ONLY the top layer (!up && down) gets the curved
+    // honeycomb entrance band (left / entrance / right); lower layers MUST stay alveary.plain!
     if (lower === "forestry:alveary" && meta === 0) {
       if (faceIdx === 0 || faceIdx === 1) return null
       let key = "forestry:apiculture/alveary.plain"
-      if (!up && down && left && right) key = "forestry:apiculture/alveary.entrance"
-      else if (!left && right) key = "forestry:apiculture/alveary.left"
-      else if (left && !right) key = "forestry:apiculture/alveary.right"
+      if (!up && down) {
+        if (left && right) key = "forestry:apiculture/alveary.entrance"
+        else if (!left && right) key = "forestry:apiculture/alveary.left"
+        else if (left && !right) key = "forestry:apiculture/alveary.right"
+      }
       const c = this.remoteTileCoords.get(key)
       return c ? this.rectToUv(c[0], c[1], [1, 1, 1]) : null
     }
@@ -964,6 +981,40 @@ export class TextureAtlasManager {
     }
 
     return null
+  }
+
+  /**
+   * Returns seamless left/right half 6-face UVs for a Vanilla Double Chest (normal or trapped).
+   * facing: 2=North(-Z), 3=South(+Z), 4=West(-X), 5=East(+X); isRightHalf is from viewer looking at chest front.
+   */
+  public getDoubleChestHalfFaces(
+    kind: "normal" | "trapped",
+    isRightHalf: boolean,
+    facing: number
+  ): [FaceUV, FaceUV, FaceUV, FaceUV, FaceUV, FaceUV] | null {
+    const suf = isRightHalf ? "r" : "l"
+    const oppSuf = isRightHalf ? "l" : "r"
+    const topC = this.remoteTileCoords.get(`minecraft:chest_${kind}_dbl_top_${suf}`)
+    const frontC = this.remoteTileCoords.get(`minecraft:chest_${kind}_dbl_front_${suf}`)
+    const backC = this.remoteTileCoords.get(`minecraft:chest_${kind}_dbl_back_${oppSuf}`)
+    const sideC = this.remoteTileCoords.get(`minecraft:chest_${kind}_side`)
+    if (!topC || !frontC || !backC || !sideC) return null
+    const topUv = this.rectToUv(topC[0], topC[1], [1, 1, 1])
+    const frontUv = this.rectToUv(frontC[0], frontC[1], [1, 1, 1])
+    const backUv = this.rectToUv(backC[0], backC[1], [1, 1, 1])
+    const sideUv = this.rectToUv(sideC[0], sideC[1], [1, 1, 1])
+    // FACES order: [0:+Y, 1:-Y, 2:+X, 3:-X, 4:+Z, 5:-Z]
+    if (facing === 2) {
+      return [{ ...topUv, rot: 2 }, { ...topUv, rot: 2 }, sideUv, sideUv, backUv, frontUv]
+    }
+    if (facing === 4) {
+      return [{ ...topUv, rot: 1 }, { ...topUv, rot: 1 }, backUv, frontUv, sideUv, sideUv]
+    }
+    if (facing === 5) {
+      return [{ ...topUv, rot: 3 }, { ...topUv, rot: 3 }, frontUv, backUv, sideUv, sideUv]
+    }
+    // facing === 3 (+Z south)
+    return [topUv, topUv, sideUv, sideUv, frontUv, backUv]
   }
 
   /**

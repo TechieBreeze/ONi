@@ -406,21 +406,29 @@ function buildEntityObjFromModelBase(jarPath, className, comment, yShiftBlocks =
   const builder = createObjBuilder()
   let minWorldY = Infinity
   let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity
+  const rotPt = (x, y, z, rx, ry, rz) => {
+    let x1 = x, y1 = y, z1 = z
+    if (rx) { const c = Math.cos(rx), s = Math.sin(rx); const ny = y1 * c - z1 * s; const nz = y1 * s + z1 * c; y1 = ny; z1 = nz }
+    if (ry) { const c = Math.cos(ry), s = Math.sin(ry); const nx = x1 * c + z1 * s; const nz = -x1 * s + z1 * c; x1 = nx; z1 = nz }
+    if (rz) { const c = Math.cos(rz), s = Math.sin(rz); const nx = x1 * c - y1 * s; const ny = x1 * s + y1 * c; x1 = nx; y1 = ny }
+    return [x1, y1, z1]
+  }
   for (const p of useParts) {
     for (const b of p.boxes) {
       for (const dx of [0, b.dx]) {
-        const wx = -(b.ox + dx + p.px) / 16
-        if (wx < minX) minX = wx
-        if (wx > maxX) maxX = wx
-      }
-      for (const dy of [0, b.dy]) {
-        const wy = -(b.oy + dy + p.py) / 16
-        if (wy < minWorldY) minWorldY = wy
-      }
-      for (const dz of [0, b.dz]) {
-        const wz = (b.oz + dz + p.pz) / 16
-        if (wz < minZ) minZ = wz
-        if (wz > maxZ) maxZ = wz
+        for (const dy of [0, b.dy]) {
+          for (const dz of [0, b.dz]) {
+            const [rx, ry, rz] = rotPt(b.ox + dx, b.oy + dy, b.oz + dz, p.rx, p.ry, p.rz)
+            const wx = -(rx + p.px) / 16
+            const wy = -(ry + p.py) / 16
+            const wz = (rz + p.pz) / 16
+            if (wx < minX) minX = wx
+            if (wx > maxX) maxX = wx
+            if (wy < minWorldY) minWorldY = wy
+            if (wz < minZ) minZ = wz
+            if (wz > maxZ) maxZ = wz
+          }
+        }
       }
     }
   }
@@ -485,6 +493,43 @@ function main() {
   const forJar = findJar(modsDir, /^Forestry-.*\.jar$/i)
   const atJar = findJar(modsDir, /^amazingtrophies.*\.jar$/i)
   const tfJar = findJar(modsDir, /^twilightforest.*\.jar$/i)
+  const bibJar = findJar(modsDir, /^BiblioCraft.*\.jar$/i)
+  const ttJar = findJar(modsDir, /^ThaumicTinkerer.*\.jar$/i)
+  const tcJar = findJar(modsDir, /^Thaumcraft-.*\.jar$/i)
+  const botJar = findJar(modsDir, /^Botania-.*\.jar$/i)
+
+  const rotateObjZUpToYUp = (text) => {
+    return text
+      .split(/\r?\n/)
+      .map((line) => {
+        if (line.startsWith("v ")) {
+          const p = line.trim().split(/\s+/)
+          if (p.length >= 4) return `v ${p[1]} ${p[3]} ${(-parseFloat(p[2])).toFixed(6)}`
+        } else if (line.startsWith("vn ")) {
+          const p = line.trim().split(/\s+/)
+          if (p.length >= 4) return `vn ${p[1]} ${p[3]} ${(-parseFloat(p[2])).toFixed(6)}`
+        }
+        return line
+      })
+      .join("\n")
+  }
+
+  const filterObjPart = (text, keepName) => {
+    const out = []
+    let keep = true
+    for (const line of text.split(/\r?\n/)) {
+      if (line.startsWith("o ") || line.startsWith("g ")) {
+        const nm = line.slice(2).trim().toLowerCase()
+        keep = nm === keepName.toLowerCase()
+        if (keep) out.push(line)
+        continue
+      }
+      // Keep all v/vt/vn declarations (indices are global in OBJ), filter only face lines
+      if (line.startsWith("f ") && !keep) continue
+      out.push(line)
+    }
+    return out.join("\n")
+  }
 
   let count = 0
   const extractEntry = (entries, src, dstName) => {
@@ -594,6 +639,109 @@ function main() {
         }
       } catch (e) {
         console.warn(`  ! Failed tf_trophy_${sp.id}: ${e.message}`)
+      }
+    }
+  }
+
+  // 6. BiblioCraft real clipboard.obj (clipboard part only) + clipboard.png
+  if (bibJar) {
+    console.log(`[Models] Reading BiblioCraft JAR: ${path.basename(bibJar)}`)
+    const bibEntries = readZipEntryMap(bibJar)
+    const rawClip = bibEntries.get("assets/bibliocraft/models/clipboard.obj")?.()
+    if (rawClip) {
+      fs.writeFileSync(path.join(args.out, "clipboard.obj"), filterObjPart(rawClip.toString("utf8"), "clipboard"))
+      count++
+    }
+    extractEntry(bibEntries, "assets/bibliocraft/textures/models/clipboard.png", "clipboard.png")
+  }
+
+  // 7. ThaumicTinkerer real ModelRepairer + repairer.png
+  if (ttJar) {
+    console.log(`[Models] Reading ThaumicTinkerer JAR: ${path.basename(ttJar)}`)
+    const ttEntries = readZipEntryMap(ttJar)
+    extractEntry(ttEntries, "assets/ttinkerer/textures/model/repairer.png", "tt_repairer.png")
+    try {
+      const rep = buildEntityObjFromModelBase(ttJar, "thaumic.tinkerer.client.model.ModelRepairer", "ThaumicTinkerer Repairer", 0, null, true)
+      if (rep.boxCount > 0) {
+        fs.writeFileSync(path.join(args.out, "tt_repairer.obj"), rep.obj)
+        count++
+        console.log(`  -> tt_repairer.obj (${rep.partCount} parts, ${rep.boxCount} boxes)`)
+      }
+    } catch (e) {
+      console.warn(`  ! Failed tt_repairer: ${e.message}`)
+    }
+  }
+
+  // 8. Thaumcraft real native .obj (Alembic, Thaumatorium, Infusion Pillar, Node Stabilizer) + ModelBase tables
+  if (tcJar) {
+    console.log(`[Models] Reading Thaumcraft JAR: ${path.basename(tcJar)}`)
+    const tcEntries = readZipEntryMap(tcJar)
+    const tcNativeObjs = [
+      ["assets/thaumcraft/textures/models/alembic.obj", "tc_alembic.obj"],
+      ["assets/thaumcraft/textures/models/thaumatorium.obj", "tc_thaumatorium.obj"],
+      ["assets/thaumcraft/textures/models/pillar.obj", "tc_pillar.obj"],
+      ["assets/thaumcraft/textures/models/node_stabilizer.obj", "tc_node_stabilizer.obj"],
+    ]
+    for (const [src, dst] of tcNativeObjs) {
+      const raw = tcEntries.get(src)?.()
+      if (raw) {
+        fs.writeFileSync(path.join(args.out, dst), rotateObjZUpToYUp(raw.toString("utf8")))
+        count++
+      }
+    }
+    const tcTexs = [
+      ["assets/thaumcraft/textures/models/alembic.png", "tc_alembic.png"],
+      ["assets/thaumcraft/textures/models/thaumatorium.png", "tc_thaumatorium.png"],
+      ["assets/thaumcraft/textures/models/pillar.png", "tc_pillar.png"],
+      ["assets/thaumcraft/textures/models/node_stabilizer.png", "tc_node_stabilizer.png"],
+      ["assets/thaumcraft/textures/models/node_converter.png", "tc_node_converter.png"],
+      ["assets/thaumcraft/textures/models/table.png", "tc_table.png"],
+      ["assets/thaumcraft/textures/models/worktable.png", "tc_worktable.png"],
+      ["assets/thaumcraft/textures/models/restable.png", "tc_restable.png"],
+    ]
+    for (const [src, dst] of tcTexs) extractEntry(tcEntries, src, dst)
+
+    const tcModelSpecs = [
+      { cls: "thaumcraft.client.renderers.models.ModelTable", out: "tc_table.obj", center: true },
+      { cls: "thaumcraft.client.renderers.models.ModelArcaneWorkbench", out: "tc_arcane_workbench.obj", center: true },
+      { cls: "thaumcraft.client.renderers.models.ModelResearchTable", out: "tc_research_table.obj", center: false },
+    ]
+    for (const sp of tcModelSpecs) {
+      try {
+        const built = buildEntityObjFromModelBase(tcJar, sp.cls, `Thaumcraft ${sp.out}`, 0, null, sp.center)
+        if (built.boxCount > 0) {
+          fs.writeFileSync(path.join(args.out, sp.out), built.obj)
+          count++
+          console.log(`  -> ${sp.out} (${built.partCount} parts, ${built.boxCount} boxes)`)
+        }
+      } catch (e) {
+        console.warn(`  ! Failed ${sp.out}: ${e.message}`)
+      }
+    }
+  }
+
+  // 9. Botania real ModelBase (Mana Pool, Mana Spreader, Petal Apothecary) + real .png textures
+  if (botJar) {
+    console.log(`[Models] Reading Botania JAR: ${path.basename(botJar)}`)
+    const botEntries = readZipEntryMap(botJar)
+    extractEntry(botEntries, "assets/botania/textures/model/pool.png", "bot_pool.png")
+    extractEntry(botEntries, "assets/botania/textures/model/spreader.png", "bot_spreader.png")
+    extractEntry(botEntries, "assets/botania/textures/model/altar.png", "bot_altar.png")
+    const botSpecs = [
+      { cls: "vazkii.botania.client.model.ModelPool", out: "bot_pool.obj" },
+      { cls: "vazkii.botania.client.model.ModelSpreader", out: "bot_spreader.obj" },
+      { cls: "vazkii.botania.client.model.ModelAltar", out: "bot_altar.obj" },
+    ]
+    for (const sp of botSpecs) {
+      try {
+        const built = buildEntityObjFromModelBase(botJar, sp.cls, `Botania ${sp.out}`, 0, null, true)
+        if (built.boxCount > 0) {
+          fs.writeFileSync(path.join(args.out, sp.out), built.obj)
+          count++
+          console.log(`  -> ${sp.out} (${built.partCount} parts, ${built.boxCount} boxes)`)
+        }
+      } catch (e) {
+        console.warn(`  ! Failed ${sp.out}: ${e.message}`)
       }
     }
   }

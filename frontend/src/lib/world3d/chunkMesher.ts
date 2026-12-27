@@ -105,6 +105,27 @@ export interface TrophyInstance {
   trophyId?: string
 }
 
+export interface SignTextInstance {
+  x: number
+  y: number
+  z: number
+  isWall: boolean
+  meta: number
+  lines: string[]
+}
+
+export interface CustomModelInstance {
+  x: number
+  y: number
+  z: number
+  model: string
+  meta: number
+  facing: number
+  rotX?: number
+  rotY?: number
+  signLines?: string[]
+}
+
 export interface DecodedSubChunk {
   subChunk: worldModel.WorldSubChunk
   voxels: Uint16Array
@@ -112,6 +133,8 @@ export interface DecodedSubChunk {
   teMap: Map<number, worldModel.WorldTileVisual>
   forestryMachines: ForestryMachineInstance[]
   trophies: TrophyInstance[]
+  signs: SignTextInstance[]
+  customModels: CustomModelInstance[]
   atlas: TextureAtlasManager
   highestNonAirY: number
 }
@@ -142,14 +165,42 @@ export function decodeSubChunk(
   }
   const forestryMachines: ForestryMachineInstance[] = []
   const trophies: TrophyInstance[] = []
+  const signs: SignTextInstance[] = []
+  const customModels: CustomModelInstance[] = []
   const baseX = subChunk.cx * 16
   const baseY = subChunk.cy * 16
   const baseZ = subChunk.cz * 16
+
+  const inferCustomModelFromId = (rawId: string, meta: number): string | null => {
+    const low = rawId.toLowerCase()
+    if (low.startsWith("bibliocraft:biblioclipboard")) return "clipboard"
+    if (low.startsWith("thaumictinkerer:repairer")) return "tt_repairer"
+    if (low.startsWith("thaumcraft:blockmetaldevice")) {
+      if (meta === 1) return "tc_alembic"
+      if (meta === 10) return "tc_thaumatorium"
+    }
+    if (low.startsWith("thaumcraft:blockstonedevice")) {
+      if (meta === 3) return "tc_pillar"
+      if (meta === 9) return "tc_node_stabilizer"
+      if (meta === 11) return "tc_node_converter"
+    }
+    if (low.startsWith("thaumcraft:blocktable")) {
+      if (meta === 0) return "tc_table"
+      if (meta === 15) return "tc_arcane_workbench"
+      if (meta >= 2 && meta <= 5) return "tc_research_table"
+    }
+    if (low.startsWith("botania:pool")) return "bot_pool"
+    if (low.startsWith("botania:spreader")) return "bot_spreader"
+    if (low.startsWith("botania:altar")) return "bot_altar"
+    return null
+  }
+
   for (let i = 0; i < 4096; i++) {
     const pid = voxels[i]
     if (pid === 0) continue
     const app = appearances[pid]
     const tv = teMap.get(i)
+    const rawId = subChunk.palette[pid] || ""
     const lx = i & 15
     const lz = (i >> 4) & 15
     const ly = (i >> 8) & 15
@@ -164,8 +215,7 @@ export function decodeSubChunk(
         facing: tv?.facing ?? 3,
       })
     } else if (tv?.model === "amazing_trophy" || tv?.model === "tf_trophy" || app?.shape === "trophy") {
-      const rawId = (subChunk.palette[pid] || "").toLowerCase()
-      const isTf = tv?.model === "tf_trophy" || rawId.includes("tftrophy")
+      const isTf = tv?.model === "tf_trophy" || rawId.toLowerCase().includes("tftrophy")
       const meta = app?.meta ?? 0
       trophies.push({
         x: baseX + lx,
@@ -177,6 +227,35 @@ export function decodeSubChunk(
         trophyRot: tv?.trophyRot ?? (meta & 15),
         trophyId: tv?.trophyId,
       })
+    } else if (tv?.model === "sign" || app?.shape === "sign_wall" || app?.shape === "sign_standing") {
+      const isWall = tv?.signWall !== undefined ? tv.signWall : app?.shape === "sign_wall"
+      const meta = tv?.facing !== undefined ? tv.facing : (app?.meta ?? 0)
+      if (tv?.signLines && tv.signLines.some((s) => s.trim().length > 0)) {
+        signs.push({
+          x: baseX + lx,
+          y: baseY + ly,
+          z: baseZ + lz,
+          isWall,
+          meta,
+          lines: tv.signLines,
+        })
+      }
+    } else if (app?.shape === "custom_model" || (tv?.model && tv.model !== "launch_pad" && tv.model !== "nasa_workbench")) {
+      const meta = app?.meta ?? 0
+      const cm = (tv?.model && tv.model !== "launch_pad" && tv.model !== "nasa_workbench" ? tv.model : null) || inferCustomModelFromId(rawId, meta)
+      if (cm) {
+        customModels.push({
+          x: baseX + lx,
+          y: baseY + ly,
+          z: baseZ + lz,
+          model: cm,
+          meta,
+          facing: tv?.facing ?? meta,
+          rotX: tv?.rotX,
+          rotY: tv?.rotY,
+          signLines: tv?.signLines,
+        })
+      }
     }
   }
   let highestNonAirY = -1
@@ -190,7 +269,7 @@ export function decodeSubChunk(
     }
     if (highestNonAirY >= 0) break
   }
-  return { subChunk, voxels, appearances, teMap, forestryMachines, trophies, atlas, highestNonAirY }
+  return { subChunk, voxels, appearances, teMap, forestryMachines, trophies, signs, customModels, atlas, highestNonAirY }
 }
 
 export interface BuiltSubChunkGeometry {
@@ -742,6 +821,7 @@ function emitLever3D(
 
 /**
  * Emits a real Wall Sign or Standing Sign (thin wooden board + optional post).
+ * Standing signs rotate smoothly around Y by exact `-(meta & 15) * 22.5°` matching vanilla TileEntitySignRenderer!
  */
 function emitSign3D(
   buf: MeshBuffers,
@@ -760,11 +840,35 @@ function emitSign3D(
     else if (m === 4) emitSubBoxFaces(buf, faces, false, wx, wy, wz, 1 - t, 0.28, 0.04, 1, 0.78, 0.96)
     else emitSubBoxFaces(buf, faces, false, wx, wy, wz, 0, 0.28, 0.04, t, 0.78, 0.96)
   } else {
-    // Standing sign post + board
+    // Standing sign post + Y-rotated board matching exact MC meta 0..15 (0=South +Z, 4=West -X, 8=North -Z, 12=East +X)
     emitSubBoxFaces(buf, faces, false, wx, wy, wz, 0.45, 0, 0.45, 0.55, 0.56, 0.55)
-    const alongZ = ((meta & 15) >= 2 && (meta & 15) <= 6) || ((meta & 15) >= 10 && (meta & 15) <= 14)
-    if (alongZ) emitSubBoxFaces(buf, faces, false, wx, wy, wz, 0.46, 0.56, 0.04, 0.54, 1.04, 0.96)
-    else emitSubBoxFaces(buf, faces, false, wx, wy, wz, 0.04, 0.56, 0.46, 0.96, 1.04, 0.54)
+    const yaw = -((meta & 15) * Math.PI) / 8
+    const cy = Math.cos(yaw), sy = Math.sin(yaw)
+    const x0 = -0.46, x1 = 0.46, y0 = 0.56, y1 = 1.04, z0 = -0.04, z1 = 0.04
+    const dx = x1 - x0, dy = y1 - y0, dz = z1 - z0
+    for (let f = 0; f < 6; f++) {
+      const face = FACES[f]
+      const uv = faces[f]
+      const vStart = buf.pos.length / 3
+      const shade = face.shade
+      const r = Math.min(1.25, uv.tint[0] * shade)
+      const g = Math.min(1.25, uv.tint[1] * shade)
+      const b = Math.min(1.25, uv.tint[2] * shade)
+      const cuvs: [number, number][] = [[uv.u0, uv.v0], [uv.u1, uv.v0], [uv.u1, uv.v1], [uv.u0, uv.v1]]
+      const nx = face.dir[0] * cy + face.dir[2] * sy
+      const nz = -face.dir[0] * sy + face.dir[2] * cy
+      for (let c = 0; c < 4; c++) {
+        const k = face.corners[c]
+        const lx = x0 + k[0] * dx
+        const ly = y0 + k[1] * dy
+        const lz = z0 + k[2] * dz
+        buf.pos.push(wx + 0.5 + lx * cy + lz * sy, wy + ly, wz + 0.5 - lx * sy + lz * cy)
+        buf.norm.push(nx, face.dir[1], nz)
+        buf.uv.push(cuvs[c][0], cuvs[c][1])
+        buf.col.push(r, g, b)
+      }
+      buf.idx.push(vStart, vStart + 1, vStart + 2, vStart, vStart + 2, vStart + 3)
+    }
   }
 }
 
@@ -844,6 +948,7 @@ function emitAnvil3D(
 
 /**
  * Emits a thin wall-aligned Minecraft / IC2 / Malisis Door slab (3/16 thick).
+ * Both lower and upper halves share the lower half's facing + open bits AND the upper half's hinge bit!
  */
 function emitDoor3D(
   buf: MeshBuffers,
@@ -851,12 +956,13 @@ function emitDoor3D(
   wx: number,
   wy: number,
   wz: number,
-  meta: number
+  lowerMeta: number,
+  hingeRight: boolean
 ) {
   const t = 0.1875
-  const dir = meta & 3
-  const open = (meta & 4) !== 0
-  const eff = open ? (dir + 1) & 3 : dir
+  const dir = lowerMeta & 3
+  const open = (lowerMeta & 4) !== 0
+  const eff = open ? (hingeRight ? (dir + 3) & 3 : (dir + 1) & 3) : dir
   // eff: 0=west edge, 1=north edge, 2=east edge, 3=south edge
   if (eff === 0) emitSubBoxFaces(buf, faces, false, wx, wy, wz, 0, 0, 0, t, 1, 1, true)
   else if (eff === 1) emitSubBoxFaces(buf, faces, false, wx, wy, wz, 0, 0, 0, 1, 1, t, true)
@@ -1444,7 +1550,7 @@ export function buildSubChunkGeometry(
             continue
           }
 
-          if (tv.type === "te_faces" && tv.sides && tv.sides.length > 0) {
+          if (tv.type === "te_faces" && tv.sides && tv.sides.length > 0 && !selfId.startsWith("Forestry:alveary")) {
             // CropsNH: render wooden crop sticks as 4 crisp corner wooden stakes (authentic '#' perimeter),
             // and render the growing plant cleanly in the center with ZERO brown overlay smearing across it!
             if (tv.cross) {
@@ -1673,9 +1779,48 @@ export function buildSubChunkGeometry(
               break
             }
 
-            case "chest":
-              emitChest3D(buf, app.faces, atlas, wx, wy, wz, app.meta & 7, false)
+            case "chest": {
+              const facing = (app.meta & 7) >= 2 && (app.meta & 7) <= 5 ? (app.meta & 7) : 3
+              const isVanillaChest = selfId.startsWith("minecraft:chest:") || selfId === "minecraft:chest"
+              const isTrappedChest = selfId.startsWith("minecraft:trapped_chest:") || selfId === "minecraft:trapped_chest"
+              if (isVanillaChest || isTrappedChest) {
+                const kind = isTrappedChest ? "trapped" : "normal"
+                const matchBase = isTrappedChest ? "minecraft:trapped_chest" : "minecraft:chest"
+                const sameChest = (lx: number, ly: number, lz: number) => {
+                  const nbId = getBlockAtLocal(lx, ly, lz).id
+                  return nbId === matchBase || nbId.startsWith(matchBase + ":")
+                }
+                const hasPosX = sameChest(x + 1, y, z)
+                const hasNegX = !hasPosX && sameChest(x - 1, y, z)
+                const hasPosZ = !hasPosX && !hasNegX && sameChest(x, y, z + 1)
+                const hasNegZ = !hasPosX && !hasNegX && !hasPosZ && sameChest(x, y, z - 1)
+                if (hasPosX || hasNegX || hasPosZ || hasNegZ) {
+                  const dir = hasPosX || hasNegX ? (facing === 2 ? 2 : 3) : (facing === 4 ? 4 : 5)
+                  const x0 = hasNegX ? 0 : 0.0625
+                  const x1 = hasPosX ? 1 : 0.9375
+                  const z0 = hasNegZ ? 0 : 0.0625
+                  const z1 = hasPosZ ? 1 : 0.9375
+                  // Cull internal shared face (FACES: 2=+X, 3=-X, 4=+Z, 5=-Z)
+                  const skipMask = hasPosX ? (1 << 2) : hasNegX ? (1 << 3) : hasPosZ ? (1 << 4) : (1 << 5)
+                  const isRightHalf =
+                    dir === 3 ? hasNegX : dir === 2 ? hasPosX : dir === 5 ? hasPosZ : hasNegZ
+                  const dblFaces = atlas.getDoubleChestHalfFaces(kind, isRightHalf, dir) || app.faces
+                  emitSubBoxFaces(buf, dblFaces, false, wx, wy, wz, x0, 0, z0, x1, 0.875, z1, true, skipMask)
+                  // Single centered clasp across the seam (emitted once from the low-coord half)
+                  const latchUv = atlas.getTintedMetalUv("#d6d3d1")
+                  if (hasPosX) {
+                    if (dir === 2) emitUniformBox(buf, latchUv, false, wx, wy, wz, 0.9375, 0.4375, 0.015, 1.0625, 0.6875, 0.0625, true)
+                    else emitUniformBox(buf, latchUv, false, wx, wy, wz, 0.9375, 0.4375, 0.9375, 1.0625, 0.6875, 0.985, true)
+                  } else if (hasPosZ) {
+                    if (dir === 4) emitUniformBox(buf, latchUv, false, wx, wy, wz, 0.015, 0.4375, 0.9375, 0.0625, 0.6875, 1.0625, true)
+                    else emitUniformBox(buf, latchUv, false, wx, wy, wz, 0.9375, 0.4375, 0.9375, 0.985, 0.6875, 1.0625, true)
+                  }
+                  break
+                }
+              }
+              emitChest3D(buf, app.faces, atlas, wx, wy, wz, facing, false)
               break
+            }
 
             case "hopper":
               emitHopper3D(opBuf, cutBuf, app.faces, atlas, wx, wy, wz, app.meta)
@@ -1693,9 +1838,21 @@ export function buildSubChunkGeometry(
               emitAnvil3D(opBuf, app.faces, wx, wy, wz, app.meta)
               break
 
-            case "door":
-              emitDoor3D(buf, app.faces, wx, wy, wz, app.meta)
+            case "door": {
+              const isUpper = (app.meta & 8) !== 0
+              let lowerMeta = app.meta & 7
+              let hingeRight = false
+              if (isUpper) {
+                const lower = getBlockAtLocal(x, y - 1, z)
+                lowerMeta = lower.app?.shape === "door" ? lower.app.meta & 7 : 0
+                hingeRight = (app.meta & 1) !== 0
+              } else {
+                const upper = getBlockAtLocal(x, y + 1, z)
+                hingeRight = Boolean(upper.app?.shape === "door" && (upper.app.meta & 8) !== 0 && (upper.app.meta & 1) !== 0)
+              }
+              emitDoor3D(buf, app.faces, wx, wy, wz, lowerMeta, hingeRight)
               break
+            }
 
             case "skull":
               emitSkull3D(opBuf, app.faces, wx, wy, wz)
@@ -1752,7 +1909,8 @@ export function buildSubChunkGeometry(
               break
 
             case "forestry_machine":
-              // Rendered by World3DEngine using Forestry's REAL RenderMachine .obj + 64x32 textures!
+            case "custom_model":
+              // Rendered by World3DEngine using REAL game .obj & ModelBase models + .png textures!
               break
 
             case "launch_pad":

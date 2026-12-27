@@ -43,10 +43,36 @@ export interface WorldTileVisual {
     cross?: boolean
     /** True when te_faces should render as an inset 3D chest box with front latch (e.g. IronChest) */
     chest?: boolean
-    /** Optional non-full custom 3D model hint (e.g. "forestry_machine", "launch_pad", "nasa_workbench", "amazing_trophy", "tf_trophy") */
-    model?: "forestry_machine" | "launch_pad" | "nasa_workbench" | "amazing_trophy" | "tf_trophy"
+    /** Optional non-full custom 3D model hint */
+    model?:
+        | "forestry_machine"
+        | "launch_pad"
+        | "nasa_workbench"
+        | "amazing_trophy"
+        | "tf_trophy"
+        | "sign"
+        | "clipboard"
+        | "tt_repairer"
+        | "tc_alembic"
+        | "tc_thaumatorium"
+        | "tc_pillar"
+        | "tc_node_stabilizer"
+        | "tc_node_converter"
+        | "tc_table"
+        | "tc_arcane_workbench"
+        | "tc_research_table"
+        | "bot_pool"
+        | "bot_spreader"
+        | "bot_altar"
     /** Forestry RenderMachine subtype ("carpenter" | "centrifuge" | "squeezer" | "fermenter" | "still" | "bottler" | "moistener") */
     forestryKind?: string
+    /** Sign / Clipboard text lines (4 lines for vanilla & Et Futurum signs) */
+    signLines?: string[]
+    /** True if this sign is wall-mounted rather than standing on a post */
+    signWall?: boolean
+    /** Continuous yaw/pitch in degrees (e.g. Botania Mana Spreader) */
+    rotX?: number
+    rotY?: number
     /** Trophy subtype/ID (TF skullType 0..8 or AmazingTrophies ID) */
     trophyId?: string
     /** Trophy skullType (0..8 for TwilightForest boss heads) */
