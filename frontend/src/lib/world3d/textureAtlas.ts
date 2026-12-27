@@ -46,8 +46,11 @@ export interface FaceUV {
   u1: number
   v1: number // top
   tint: [number, number, number]
-  /** Optional 90-degree CW UV rotation steps (0..3) for rotated barrels, logs, etc. */
+  /** Optional 90-degree CW UV rotation steps (0..3) for rotated barrels, logs, ExtendedFacing machines */
   rot?: 0 | 1 | 2 | 3
+  /** Optional horizontal/vertical UV flips (for GT5u ExtendedFacing Flip) */
+  flipU?: boolean
+  flipV?: boolean
 }
 
 export type BlockShape =
@@ -68,6 +71,7 @@ export type BlockShape =
   | "pane"
   | "chest"
   | "hopper"
+  | "tank"
   | "low_block"
   | "forestry_machine"
   | "launch_pad"
@@ -292,9 +296,12 @@ export function classifyBlockShape(blockId: string): { shape: BlockShape; meta: 
     return { shape: "pane", meta }
   }
 
-  // 11. Chests (inset box with facing latch) & Hoppers (3-part directional funnel)
+  // 11. Chests (inset box with facing latch), Hoppers (3-part directional funnel), & Non-full Tanks
   if (lower === "minecraft:hopper") {
     return { shape: "hopper", meta }
+  }
+  if (lower === "buildcraft|factory:tankblock") {
+    return { shape: "tank", meta }
   }
   if (lower.includes("chest") && !lower.includes("chestnut")) {
     return { shape: "chest", meta }
@@ -650,10 +657,15 @@ export class TextureAtlasManager {
    * - "i:<domain>:<path>[#<rrggbb>][!]" (icon directly in atlas)
    * - "b:<modid:block:meta>[@side][#<rrggbb>]" (copied multiblock casing block!)
    */
-  public resolveGtLayer(spec: string, faceIdx: number): { uv: FaceUV; glow: boolean } | null {
+  public resolveGtLayer(spec: string, faceIdx: number): { uv: FaceUV; glow: boolean; extFacing: boolean } | null {
     if (!spec || spec.length < 3) return null
     let raw = spec
+    let extFacing = false
     let glow = false
+    if (raw.endsWith("^")) {
+      extFacing = true
+      raw = raw.slice(0, -1)
+    }
     if (raw.endsWith("!")) {
       glow = true
       raw = raw.slice(0, -1)
@@ -671,12 +683,12 @@ export class TextureAtlasManager {
       const iconKey = raw.slice(2).toLowerCase()
       const coord = this.remoteTileCoords.get(iconKey)
       if (coord) {
-        return { uv: this.rectToUv(coord[0], coord[1], tint), glow }
+        return { uv: this.rectToUv(coord[0], coord[1], tint), glow, extFacing }
       }
       // Try stripping _glow fallback if glow texture wasn't packed separately
       if (iconKey.endsWith("_glow")) {
         const baseCoord = this.remoteTileCoords.get(iconKey.slice(0, -5))
-        if (baseCoord) return { uv: this.rectToUv(baseCoord[0], baseCoord[1], tint), glow: true }
+        if (baseCoord) return { uv: this.rectToUv(baseCoord[0], baseCoord[1], tint), glow: true, extFacing }
       }
       // CropsNH smart stage & cross-mod crop sprite fallback (3-stage crops, StoneLilies, Vanilla & Natura crops!)
       const cropMatch = iconKey.match(/^cropsnh:crops\/([a-z0-9_]+)\/(\d+)$/)
@@ -701,7 +713,7 @@ export class TextureAtlasManager {
         for (let s = stage - 1; s >= 1; s--) tryKeys.push(`cropsnh:crops/${cName}/${s}`)
         for (const k of tryKeys) {
           const c = this.remoteTileCoords.get(k)
-          if (c) return { uv: this.rectToUv(c[0], c[1], tint), glow }
+          if (c) return { uv: this.rectToUv(c[0], c[1], tint), glow, extFacing }
         }
       }
       return null
@@ -721,13 +733,14 @@ export class TextureAtlasManager {
       const app = this.resolveBlock(blockSpec)
       if (!app) return null
       const fuv = app.faces[useFace] || app.faces[4]
-      if (!tintHex) return { uv: fuv, glow: glow || app.emissive }
+      if (!tintHex) return { uv: fuv, glow: glow || app.emissive, extFacing }
       return {
         uv: {
           ...fuv,
           tint: [fuv.tint[0] * tint[0], fuv.tint[1] * tint[1], fuv.tint[2] * tint[2]],
         },
         glow: glow || app.emissive,
+        extFacing,
       }
     }
 
@@ -745,10 +758,24 @@ export class TextureAtlasManager {
 
   /**
    * Returns real GT5u pipe/wire/cable or LogisticsPipes/OC Cable side texture UV!
+   * Note: GT5u `insulation_full` is a grayscale mask modulated by `Dyes.CABLE_INSULATION` (#3c4048 dark rubber)
+   * or the spray-paint dye color — NEVER white [1,1,1]!
    */
-  public getGtPipeSideUv(hex?: string, pipeKind?: string, insulated = false): FaceUV {
+  public getGtPipeSideUv(
+    hex?: string,
+    pipeKind?: string,
+    insulated = false,
+    sprayColor?: string,
+    pipeTex?: string
+  ): FaceUV {
+    if (pipeTex) {
+      const resolved = this.resolveGtLayer(pipeTex, 4)
+      if (resolved) return resolved.uv
+    }
     if (pipeKind === "logistics") {
-      const lpCoord = this.remoteTileCoords.get("logisticspipes:pipes/glass_texture_center")
+      const lpCoord =
+        this.remoteTileCoords.get("logisticspipes:pipes/new_texture/basic") ||
+        this.remoteTileCoords.get("logisticspipes:pipes/pipemodel")
       if (lpCoord) return this.rectToUv(lpCoord[0], lpCoord[1], [1, 1, 1])
     }
     if (pipeKind === "oc_cable") {
@@ -756,17 +783,28 @@ export class TextureAtlasManager {
       if (ocCoord) return this.rectToUv(ocCoord[0], ocCoord[1], [1, 1, 1])
     }
     if (insulated) {
+      const rubberTint = parseHexTint(sprayColor || "#3c4048")
       const insCoord = this.remoteTileCoords.get("gregtech:iconsets/insulation_full")
-      if (insCoord) return this.rectToUv(insCoord[0], insCoord[1], [1, 1, 1])
-      return this.procUv("pipe_metal", parseHexTint("#2b2f38"))
+      if (insCoord) return this.rectToUv(insCoord[0], insCoord[1], rubberTint)
+      return this.procUv("pipe_metal", rubberTint)
     }
-    const tint = parseHexTint(hex || "#b4bcc8")
+    const tint = parseHexTint(sprayColor || hex || "#b4bcc8")
     if (pipeKind === "cable") {
       const wireCoord = this.remoteTileCoords.get("gregtech:materialicons/none/wire")
       if (wireCoord) return this.rectToUv(wireCoord[0], wireCoord[1], tint)
     }
     const pipeCoord = this.remoteTileCoords.get("gregtech:materialicons/none/pipeside")
     if (pipeCoord) return this.rectToUv(pipeCoord[0], pipeCoord[1], tint)
+    return this.procUv("pipe_metal", tint)
+  }
+
+  /**
+   * Returns conductor metal core UV for open ends of GT5u insulated cables.
+   */
+  public getGtCableEndUv(conductorHex?: string): FaceUV {
+    const tint = parseHexTint(conductorHex || "#b4bcc8")
+    const wireCoord = this.remoteTileCoords.get("gregtech:materialicons/none/wire")
+    if (wireCoord) return this.rectToUv(wireCoord[0], wireCoord[1], tint)
     return this.procUv("pipe_metal", tint)
   }
 

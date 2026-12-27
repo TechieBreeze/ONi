@@ -45,19 +45,27 @@ export interface WorldTileVisual {
     chest?: boolean
     /** Optional non-full custom 3D model hint (e.g. "forestry_machine", "launch_pad", "nasa_workbench") */
     model?: "forestry_machine" | "launch_pad" | "nasa_workbench"
+    /** Forestry RenderMachine subtype ("carpenter" | "centrifuge" | "squeezer" | "fermenter" | "still" | "bottler" | "moistener") */
+    forestryKind?: string
     /** Optional GT/Logistics/OC pipe sub-kind for authentic collars, glass frames, and open ends */
     pipeKind?: "item" | "fluid" | "cable" | "logistics" | "oc_cable"
+    /** Exact pipe texture icon key (e.g. "i:logisticspipes:pipes/new_texture/crafting") */
+    pipeTex?: string
     /** GT tier: -2=Steel, -1=Bronze, 0=ULV, 1=LV, 2=MV, 3=HV, 4=EV, 5=IV, 6=LuV, 7=ZPM, 8=UV */
     tier?: number
     /** ForgeDirection ordinal: 0=-Y, 1=+Y, 2=-Z(N), 3=+Z(S), 4=-X(W), 5=+X(E) */
     facing?: number
+    /** GT5u ExtendedFacing Rotation index: 0=NORMAL, 1=CLOCKWISE, 2=UPSIDE_DOWN, 3=COUNTER_CLOCKWISE */
+    rot?: number
+    /** GT5u ExtendedFacing Flip index: 0=NONE, 1=HORIZONTAL, 2=VERTICAL, 3=BOTH */
+    flip?: number
     active?: boolean
     /** GT front overlay identifier (fallback when sides is absent) */
     overlay?: string
     /**
      * Exact 6-face stacked texture layers from GT5u BaseMetaTileEntity.getTexture(block, side).
      * Indexed by ForgeDirection ordinal: [0=-Y, 1=+Y, 2=-Z(N), 3=+Z(S), 4=-X(W), 5=+X(E)].
-     * Each entry is "i:<domain>:<path>[#<rrggbb>][!]" (icon + optional tint + optional glow)
+     * Each entry is "i:<domain>:<path>[#<rrggbb>][!][^]" (icon + optional tint + glow + useExtFacing)
      * or "b:<modid:block:meta>[@side][#<rrggbb>]" (copied multiblock casing block).
      */
     sides?: string[][]
@@ -65,8 +73,10 @@ export interface WorldTileVisual {
     connMask?: number
     /** Pipe/wire diameter 0.15..0.88 */
     thickness?: number
-    /** Real RGB hex color (e.g. "#d97706") */
+    /** Real RGB hex color (conductor metal hex for cables, spray or material hex for pipes) */
     color?: string
+    /** Explicit spray-paint dye hex for GT cables/pipes (distinct from conductor metal color) */
+    sprayColor?: string
     insulated?: boolean
     /** EnderIO facade block ID ("modid:block:meta") */
     facade?: string

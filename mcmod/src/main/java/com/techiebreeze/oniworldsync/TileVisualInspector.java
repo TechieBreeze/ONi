@@ -47,6 +47,11 @@ public class TileVisualInspector {
     private static Method gtGetColorization;
     private static Method gtGetMetaTileEntity;
     private static Method gtGetTexture;
+    private static Method gtGetAlignment;
+    private static Method alignGetExtFacing;
+    private static Method extGetRotation;
+    private static Method extGetFlip;
+    private static Method enumGetIndex;
     private static Field basicMachineMainFacing;
 
     // MTEBasicGenerator direct 6-face methods (work on dedicated server even when mTextures==null!)
@@ -68,6 +73,7 @@ public class TileVisualInspector {
     private static Class<?> gtBlockContainerClass;
     private static Field renderedIconContainerField;
     private static Field renderedGlowField;
+    private static Field renderedUseExtFacingField;
     private static Method renderedGetRgbaMethod;
     private static Field multiTexturesField;
     private static Field sidedTexturesField;
@@ -122,6 +128,7 @@ public class TileVisualInspector {
     // LogisticsPipes reflection
     private static Class<?> lpPipeTileClass;
     private static Field lpPipeConnsBuffer;
+    private static Field lpPipeField;
 
     // Forestry machines / apiculture / alveary reflection
     private static Class<?> forestryTileBaseClass;
@@ -162,6 +169,14 @@ public class TileVisualInspector {
             try {
                 Class<?> baseMte = Class.forName("gregtech.api.metatileentity.BaseMetaTileEntity");
                 gtGetTexture = baseMte.getMethod("getTexture", Block.class, ForgeDirection.class);
+                gtGetAlignment = findMethod(baseMte, "getAlignment");
+            } catch (Throwable ignored) {}
+            try {
+                Class<?> iAlign = Class.forName("com.gtnewhorizon.structurelib.alignment.IAlignment");
+                alignGetExtFacing = findMethod(iAlign, "getExtendedFacing");
+                Class<?> extCls = Class.forName("com.gtnewhorizon.structurelib.alignment.enumerable.ExtendedFacing");
+                extGetRotation = findMethod(extCls, "getRotation");
+                extGetFlip = findMethod(extCls, "getFlip");
             } catch (Throwable ignored) {}
         } catch (Throwable ignored) {
             gtTileClass = null;
@@ -192,6 +207,7 @@ public class TileVisualInspector {
             gtRenderedTexClass = Class.forName("gregtech.common.render.GTRenderedTexture");
             renderedIconContainerField = findDeclaredField(gtRenderedTexClass, "mIconContainer");
             renderedGlowField = findDeclaredField(gtRenderedTexClass, "glow");
+            renderedUseExtFacingField = findDeclaredField(gtRenderedTexClass, "useExtFacing");
             renderedGetRgbaMethod = findMethod(gtRenderedTexClass, "getRGBA");
         } catch (Throwable ignored) {}
 
@@ -294,6 +310,7 @@ public class TileVisualInspector {
         try {
             lpPipeTileClass = Class.forName("logisticspipes.pipes.basic.LogisticsTileGenericPipe");
             lpPipeConnsBuffer = findDeclaredField(lpPipeTileClass, "pipeConnectionsBuffer");
+            lpPipeField = findDeclaredField(lpPipeTileClass, "pipe");
         } catch (Throwable ignored) {}
 
         try {
@@ -353,6 +370,21 @@ public class TileVisualInspector {
             if (v instanceof Number) return ((Number) v).intValue();
         } catch (Throwable ignored) {}
         return 3;
+    }
+
+    private static int parseEnumIndex(Object enumObj) {
+        if (enumObj == null) return 0;
+        try {
+            Method m = enumObj.getClass().getMethod("getIndex");
+            Object v = m.invoke(enumObj);
+            if (v instanceof Number) return ((Number) v).intValue();
+        } catch (Throwable ignored) {}
+        try {
+            Method m = enumObj.getClass().getMethod("ordinal");
+            Object v = m.invoke(enumObj);
+            if (v instanceof Number) return ((Number) v).intValue();
+        } catch (Throwable ignored) {}
+        return 0;
     }
 
     private static String rgbaToHexIfTinted(short[] rgba) {
@@ -457,7 +489,8 @@ public class TileVisualInspector {
                         if (rv instanceof short[]) tint = rgbaToHexIfTinted((short[]) rv);
                     }
                     boolean glow = renderedGlowField != null && renderedGlowField.getBoolean(tex);
-                    out.add("i:" + iconName + tint + (glow ? "!" : ""));
+                    boolean extFacing = renderedUseExtFacingField != null && renderedUseExtFacingField.getBoolean(tex);
+                    out.add("i:" + iconName + tint + (glow ? "!" : "") + (extFacing ? "^" : ""));
                 }
             }
         } catch (Throwable ignored) {}
@@ -630,12 +663,14 @@ public class TileVisualInspector {
                 }
             }
 
-            String color = null;
+            String sprayHex = null;
             if (pipeGetColorization != null) {
-                color = dyeColorHex(((Number) pipeGetColorization.invoke(te)).byteValue());
+                sprayHex = dyeColorHex(((Number) pipeGetColorization.invoke(te)).byteValue());
             }
-            if (color == null) color = readMaterialHex(mte);
-            if (color != null) obj.addProperty("color", color);
+            String matHex = readMaterialHex(mte);
+            if (sprayHex != null) obj.addProperty("sprayColor", sprayHex);
+            String finalColor = matHex != null ? matHex : sprayHex;
+            if (finalColor != null) obj.addProperty("color", finalColor);
             return obj;
         } catch (Throwable ignored) {
             return null;
@@ -682,6 +717,32 @@ public class TileVisualInspector {
             obj.addProperty("facing", mainFacing);
             if (active) obj.addProperty("active", true);
             if (sprayHex != null) obj.addProperty("color", sprayHex);
+
+            // Read GT5u StructureLib ExtendedFacing (24+ orientations: Rotation + Flip, e.g. upside-down Blast Furnaces!)
+            if (gtGetAlignment != null && alignGetExtFacing != null && gtGetAlignment.getDeclaringClass().isInstance(te)) {
+                try {
+                    Object align = gtGetAlignment.invoke(te);
+                    if (align != null) {
+                        Object ext = alignGetExtFacing.invoke(align);
+                        if (ext != null) {
+                            if (extGetRotation != null) {
+                                Object rotObj = extGetRotation.invoke(ext);
+                                if (rotObj != null) {
+                                    int rIdx = parseEnumIndex(rotObj);
+                                    if (rIdx > 0 && rIdx <= 3) obj.addProperty("rot", rIdx);
+                                }
+                            }
+                            if (extGetFlip != null) {
+                                Object flipObj = extGetFlip.invoke(ext);
+                                if (flipObj != null) {
+                                    int fIdx = parseEnumIndex(flipObj);
+                                    if (fIdx > 0 && fIdx <= 3) obj.addProperty("flip", fIdx);
+                                }
+                            }
+                        }
+                    }
+                } catch (Throwable ignored) {}
+            }
 
             // 1. Primary path: BaseMetaTileEntity.getTexture(block, side)
             //    Works natively on server for ALL multiblock controllers, formed hatches/buses, tanks, covers!
@@ -1060,6 +1121,48 @@ public class TileVisualInspector {
         }
     }
 
+    private static String resolveLogisticsPipeTexture(TileEntity te) {
+        String key = "basic";
+        try {
+            Object pipe = lpPipeField != null ? lpPipeField.get(te) : null;
+            if (pipe != null) {
+                String n = pipe.getClass().getSimpleName().toLowerCase();
+                if (n.contains("chassimk5")) key = "chassi/chassi_mk5";
+                else if (n.contains("chassimk4")) key = "chassi/chassi_mk4";
+                else if (n.contains("chassimk3")) key = "chassi/chassi_mk3";
+                else if (n.contains("chassimk2")) key = "chassi/chassi_mk2";
+                else if (n.contains("chassi")) key = "chassi/chassi_mk1";
+                else if (n.contains("fluid")) {
+                    if (n.contains("suppliermk2")) key = "liquid_supplier_mk2";
+                    else if (n.contains("supplier")) key = "liquid_supplier";
+                    else if (n.contains("provider")) key = "liquid_provider";
+                    else if (n.contains("request")) key = "liquid_request";
+                    else if (n.contains("satellite")) key = "liquid_satellite";
+                    else if (n.contains("extractor")) key = "liquid_extractor";
+                    else if (n.contains("insertion")) key = "liquid_insertion";
+                    else key = "liquid_basic";
+                } else if (n.contains("crafting")) {
+                    if (n.contains("mk3")) key = "crafting_mk3";
+                    else if (n.contains("mk2")) key = "crafting_mk2";
+                    else key = "crafting";
+                } else if (n.contains("provider")) {
+                    key = n.contains("mk2") ? "provider_mk2" : "provider";
+                } else if (n.contains("request")) {
+                    key = n.contains("mk2") ? "request_mk2" : "request";
+                } else if (n.contains("supplier")) key = "supplier";
+                else if (n.contains("satellite")) key = "satellite";
+                else if (n.contains("entrance")) key = "entrance";
+                else if (n.contains("destination")) key = "destination";
+                else if (n.contains("firewall")) key = "firewall";
+                else if (n.contains("remoteorderer")) key = "remote_orderer";
+                else if (n.contains("invsysconnector")) key = "invsyscon_con";
+                else if (n.contains("analyser")) key = "analyzer";
+                else if (n.contains("apiaristsink")) key = "beesink";
+            }
+        } catch (Throwable ignored) {}
+        return "i:logisticspipes:pipes/new_texture/" + key;
+    }
+
     private static JsonObject inspectLogisticsPipe(TileEntity te, int localIdx) {
         try {
             int connMask = 0;
@@ -1076,9 +1179,9 @@ public class TileVisualInspector {
             obj.addProperty("idx", localIdx);
             obj.addProperty("type", "gt_pipe");
             obj.addProperty("pipeKind", "logistics");
+            obj.addProperty("pipeTex", resolveLogisticsPipeTexture(te));
             obj.addProperty("connMask", connMask);
-            obj.addProperty("thickness", 0.44f);
-            obj.addProperty("color", "#7dd3fc");
+            obj.addProperty("thickness", 0.50f);
             return obj;
         } catch (Throwable ignored) {
             return null;
@@ -1157,6 +1260,7 @@ public class TileVisualInspector {
             if (factoryKey != null) {
                 JsonObject obj = buildFacingFaces(localIdx, dir, "i:forestry:" + factoryKey + ".0", "i:forestry:" + factoryKey + ".0", "i:forestry:" + factoryKey + ".0", "i:forestry:" + factoryKey + ".0", null);
                 obj.addProperty("model", "forestry_machine");
+                obj.addProperty("forestryKind", factoryKey);
                 return obj;
             }
             return null;

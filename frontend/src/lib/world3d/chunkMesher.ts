@@ -86,14 +86,33 @@ export function decodeSubChunkRle(rle: number[]): Uint16Array {
   return out
 }
 
+export interface ForestryMachineInstance {
+  x: number
+  y: number
+  z: number
+  kind: string
+  facing: number
+}
+
 export interface DecodedSubChunk {
   subChunk: worldModel.WorldSubChunk
   voxels: Uint16Array
   appearances: (ResolvedBlockAppearance | null)[]
   teMap: Map<number, worldModel.WorldTileVisual>
+  forestryMachines: ForestryMachineInstance[]
   atlas: TextureAtlasManager
   highestNonAirY: number
 }
+
+const FORESTRY_META_KINDS = [
+  "bottler",
+  "carpenter",
+  "centrifuge",
+  "fermenter",
+  "moistener",
+  "squeezer",
+  "still",
+]
 
 export function decodeSubChunk(
   subChunk: worldModel.WorldSubChunk,
@@ -109,6 +128,30 @@ export function decodeSubChunk(
       teMap.set(tv.idx, tv)
     }
   }
+  const forestryMachines: ForestryMachineInstance[] = []
+  const baseX = subChunk.cx * 16
+  const baseY = subChunk.cy * 16
+  const baseZ = subChunk.cz * 16
+  for (let i = 0; i < 4096; i++) {
+    const pid = voxels[i]
+    if (pid === 0) continue
+    const app = appearances[pid]
+    const tv = teMap.get(i)
+    if (tv?.model === "forestry_machine" || app?.shape === "forestry_machine") {
+      const lx = i & 15
+      const lz = (i >> 4) & 15
+      const ly = (i >> 8) & 15
+      const meta = app?.meta ?? 1
+      const kind = tv?.forestryKind || FORESTRY_META_KINDS[meta] || "carpenter"
+      forestryMachines.push({
+        x: baseX + lx,
+        y: baseY + ly,
+        z: baseZ + lz,
+        kind,
+        facing: tv?.facing ?? 3,
+      })
+    }
+  }
   let highestNonAirY = -1
   for (let y = 15; y >= 0; y--) {
     const start = y * 256
@@ -120,7 +163,7 @@ export function decodeSubChunk(
     }
     if (highestNonAirY >= 0) break
   }
-  return { subChunk, voxels, appearances, teMap, atlas, highestNonAirY }
+  return { subChunk, voxels, appearances, teMap, forestryMachines, atlas, highestNonAirY }
 }
 
 export interface BuiltSubChunkGeometry {
@@ -253,6 +296,26 @@ function topRotStepsForFacing(facing?: number): number {
   return 0 // North (-Z) or vertical -> 0°
 }
 
+function buildCornerUvs(
+  u0: number,
+  v0: number,
+  u1: number,
+  v1: number,
+  flipU = false,
+  flipV = false
+): [number, number][] {
+  const a = flipU ? u1 : u0
+  const b = flipU ? u0 : u1
+  const c = flipV ? v1 : v0
+  const d = flipV ? v0 : v1
+  return [
+    [a, c],
+    [b, c],
+    [b, d],
+    [a, d],
+  ]
+}
+
 function emitFaceDecal(
   buf: MeshBuffers,
   faceIdx: number,
@@ -262,7 +325,9 @@ function emitFaceDecal(
   wy: number,
   wz: number,
   offset = 0.004,
-  uvRotSteps = 0
+  uvRotSteps = 0,
+  flipU = false,
+  flipV = false
 ) {
   const face = FACES[faceIdx]
   const eps = offset
@@ -271,13 +336,8 @@ function emitFaceDecal(
   const r = Math.min(1.25, uv.tint[0] * shade)
   const g = Math.min(1.25, uv.tint[1] * shade)
   const b = Math.min(1.25, uv.tint[2] * shade)
-  const cornerUvs: [number, number][] = [
-    [uv.u0, uv.v0],
-    [uv.u1, uv.v0],
-    [uv.u1, uv.v1],
-    [uv.u0, uv.v1],
-  ]
-  const rot = uvRotSteps & 3
+  const cornerUvs = buildCornerUvs(uv.u0, uv.v0, uv.u1, uv.v1, flipU || Boolean(uv.flipU), flipV || Boolean(uv.flipV))
+  const rot = (uvRotSteps + (uv.rot ?? 0)) & 3
   for (let c = 0; c < 4; c++) {
     const k = face.corners[c]
     const cuv = cornerUvs[(c + rot) & 3]
@@ -372,53 +432,35 @@ function emitPipeByMask(
 }
 
 /**
- * Emits a realistic non-full 3D Forestry TESR machine (Carpenter, Centrifuge, Squeezer, Fermenter, Still, Bottler, Moistener):
- * mechanical pedestal base + central framed work body + twin translucent side liquid glass tanks!
- */
-function emitForestryMachine3D(
-  opBuf: MeshBuffers,
-  trBuf: MeshBuffers,
-  atlas: TextureAtlasManager,
-  bodyUv: FaceUV,
-  wx: number,
-  wy: number,
-  wz: number,
-  facing: number
-) {
-  const baseUv = atlas.getTintedMetalUv("#8c7a5b")
-  const metalUv = atlas.getTintedMetalUv("#475569")
-  const glassUv = atlas.resolveBlock("minecraft:glass")?.faces[0] || atlas.getTintedMetalUv("#93c5fd")
-  // 1. Sturdy bottom pedestal
-  emitUniformBox(opBuf, baseUv, false, wx, wy, wz, 0.04, 0, 0.04, 0.96, 0.24, 0.96, true)
-  // 2. Central mechanical press / drum body
-  emitUniformBox(opBuf, bodyUv, false, wx, wy, wz, 0.24, 0.24, 0.16, 0.76, 0.88, 0.84, true)
-  // 3. Top cap bar
-  emitUniformBox(opBuf, metalUv, false, wx, wy, wz, 0.12, 0.88, 0.12, 0.88, 0.96, 0.88, true)
-  // 4. Twin side liquid glass tanks (oriented along machine sides)
-  const zAxis = facing === 4 || facing === 5
-  if (zAxis) {
-    emitUniformBox(trBuf, glassUv, false, wx, wy, wz, 0.24, 0.24, 0.04, 0.76, 0.86, 0.16, true)
-    emitUniformBox(trBuf, glassUv, false, wx, wy, wz, 0.24, 0.24, 0.84, 0.76, 0.86, 0.96, true)
-  } else {
-    emitUniformBox(trBuf, glassUv, false, wx, wy, wz, 0.04, 0.24, 0.22, 0.22, 0.86, 0.78, true)
-    emitUniformBox(trBuf, glassUv, false, wx, wy, wz, 0.78, 0.24, 0.22, 0.96, 0.86, 0.78, true)
-  }
-}
-
-/**
- * Emits a sleek non-full Galacticraft Rocket Launch Pad (low metallic deck + raised center target).
+ * Emits Galacticraft's real BlockRendererLandingPad geometry:
+ * - Formed `landingPadFull`: full 3x3 stepped launch pad (-1..2 XZ) using real `galacticraftcore:launch_pad`!
+ *   (In Galacticraft, the 8 outer `tile.dummyblock:2` blocks are invisible collision blocks,
+ *    and the center `tile.landingPadFull` renders the entire 3x3 multi-stepped platform!)
+ * - Single unformed `landingPad`: 1x1 low metallic slab (0..1, y=0..0.2).
  */
 function emitLaunchPad3D(
   buf: MeshBuffers,
   faces: [FaceUV, FaceUV, FaceUV, FaceUV, FaceUV, FaceUV],
-  atlas: TextureAtlasManager,
+  _atlas: TextureAtlasManager,
   wx: number,
   wy: number,
-  wz: number
+  wz: number,
+  isFormedFull: boolean
 ) {
-  emitSubBoxFaces(buf, faces, false, wx, wy, wz, 0, 0, 0, 1, 0.1875, 1, true)
-  const ringUv = atlas.getTintedMetalUv("#94a3b8")
-  emitUniformBox(buf, ringUv, false, wx, wy, wz, 0.18, 0.1875, 0.18, 0.82, 0.24, 0.82, true)
+  if (!isFormedFull) {
+    emitSubBoxFaces(buf, faces, false, wx, wy, wz, 0, 0, 0, 1, 0.2, 1, true)
+    return
+  }
+  // 1. Full 3x3 base plate (-1..2 XZ, y=0..0.2) tiled 1:1 per block so the real launch_pad texture stays crisp
+  for (let ox = -1; ox <= 1; ox++) {
+    for (let oz = -1; oz <= 1; oz++) {
+      emitSubBoxFaces(buf, faces, false, wx + ox, wy, wz + oz, 0, 0, 0, 1, 0.2, 1, true)
+    }
+  }
+  // 2. Stepped mid deck (-0.5..1.5 XZ, y=0.2..0.3)
+  emitSubBoxFaces(buf, faces, false, wx, wy, wz, -0.5, 0.2, -0.5, 1.5, 0.3, 1.5, true)
+  // 3. Raised center target pad (0..1 XZ, y=0.3..0.4)
+  emitSubBoxFaces(buf, faces, false, wx, wy, wz, 0, 0.3, 0, 1, 0.4, 1, true)
 }
 
 /**
@@ -762,12 +804,7 @@ export function buildSubChunkGeometry(
       const vStart = buf.pos.length / 3
       const baseShade = emissive ? Math.min(1.18, face.shade + 0.25) : face.shade
 
-      const cornerUvs: [number, number][] = [
-        [uv.u0, uv.v0],
-        [uv.u1, uv.v0],
-        [uv.u1, uv.v1],
-        [uv.u0, uv.v1],
-      ]
+      const cornerUvs = buildCornerUvs(uv.u0, uv.v0, uv.u1, uv.v1, Boolean(uv.flipU), Boolean(uv.flipV))
       const rot = (f === 0 || f === 1 ? (topUvRotSteps + (uv.rot ?? 0)) : (uv.rot ?? 0)) & 3
 
       const aoVals = [3, 3, 3, 3]
@@ -835,17 +872,24 @@ export function buildSubChunkGeometry(
           if (tv.type === "gt_machine") {
             const fallbackHull = atlas.getGtTierHull(tv.tier ?? 1, tv.color)
             const topRot = topRotStepsForFacing(tv.facing)
+            const extRot = (tv.rot ?? 0) & 3
+            const extFlip = (tv.flip ?? 0) & 3
+            const extFlipU = extFlip === 1 || extFlip === 3
+            const extFlipV = extFlip === 2 || extFlip === 3
+            const frontFaceIdx = FORGE_DIR_TO_FACE[Math.max(0, Math.min(5, tv.facing ?? 3))]
+
             if (tv.sides && tv.sides.length === 6) {
               // Real 6-face stacked textures directly from GT5u BaseMetaTileEntity.getTexture(block, side)!
-              // Captures exact facing, formed multiblock hatch casings, active overlays, and covers!
+              // Supports full GT5u StructureLib ExtendedFacing (Rotation 0..3 + Flip 0..3, e.g. upside-down EBF)!
               const baseFaces: [FaceUV, FaceUV, FaceUV, FaceUV, FaceUV, FaceUV] = [
                 fallbackHull[0], fallbackHull[1], fallbackHull[2],
                 fallbackHull[3], fallbackHull[4], fallbackHull[5],
               ]
-              const overlaysPerFace: Array<Array<{ uv: FaceUV; glow: boolean }>> = [[], [], [], [], [], []]
+              const overlaysPerFace: Array<Array<{ uv: FaceUV; glow: boolean; extFacing: boolean }>> = [
+                [], [], [], [], [], [],
+              ]
 
               for (let f = 0; f < 6; f++) {
-                // FORGE_DIR_TO_FACE is its own inverse: FACES index f -> ForgeDirection ordinal
                 const forgeDir = FORGE_DIR_TO_FACE[f]
                 const rawLayers = tv.sides[forgeDir] || []
                 let hasBase = false
@@ -853,7 +897,10 @@ export function buildSubChunkGeometry(
                   const resolved = atlas.resolveGtLayer(rawLayers[li], f)
                   if (!resolved) continue
                   if (!hasBase) {
-                    baseFaces[f] = resolved.uv
+                    const useExt = resolved.extFacing && (extRot !== 0 || extFlip !== 0)
+                    baseFaces[f] = useExt
+                      ? { ...resolved.uv, rot: (((resolved.uv.rot ?? 0) + extRot) & 3) as 0 | 1 | 2 | 3, flipU: extFlipU, flipV: extFlipV }
+                      : resolved.uv
                     hasBase = true
                   } else {
                     overlaysPerFace[f].push(resolved)
@@ -872,17 +919,33 @@ export function buildSubChunkGeometry(
                   ? neighbor.tv.type === "gt_machine" || (neighbor.tv.type === "eio_conduit" && Boolean(neighbor.tv.facade))
                   : Boolean(neighbor.app && neighbor.app.occludes)
                 if (neighborOccludes) continue
-                const decalRot = f === 0 || f === 1 ? topRot : 0
                 for (let oi = 0; oi < ovs.length; oi++) {
-                  emitFaceDecal(cutBuf, f, ovs[oi].uv, ovs[oi].glow, wx, wy, wz, 0.004 + oi * 0.003, decalRot)
+                  const ov = ovs[oi]
+                  const applyExt = (ov.extFacing || f === frontFaceIdx) && (extRot !== 0 || extFlip !== 0)
+                  const baseRot = f === 0 || f === 1 ? topRot : 0
+                  const decalRot = (baseRot + (applyExt ? extRot : 0)) & 3
+                  emitFaceDecal(
+                    cutBuf,
+                    f,
+                    ov.uv,
+                    ov.glow,
+                    wx,
+                    wy,
+                    wz,
+                    0.004 + oi * 0.003,
+                    decalRot,
+                    applyExt && extFlipU,
+                    applyExt && extFlipV
+                  )
                 }
               }
             } else {
               emitCulledCube(opBuf, fallbackHull, "opaque", false, selfId, x, y, z, wx, wy, wz, topRot)
               const ovUv = atlas.getGtOverlayUv(tv.overlay, Boolean(tv.active))
               if (ovUv) {
-                const fIdx = FORGE_DIR_TO_FACE[Math.max(0, Math.min(5, tv.facing ?? 3))]
-                emitFaceDecal(cutBuf, fIdx, ovUv, Boolean(tv.active), wx, wy, wz, 0.005, fIdx <= 1 ? topRot : 0)
+                const applyExt = extRot !== 0 || extFlip !== 0
+                const decalRot = ((frontFaceIdx <= 1 ? topRot : 0) + (applyExt ? extRot : 0)) & 3
+                emitFaceDecal(cutBuf, frontFaceIdx, ovUv, Boolean(tv.active), wx, wy, wz, 0.005, decalRot, applyExt && extFlipU, applyExt && extFlipV)
               }
             }
             continue
@@ -892,10 +955,15 @@ export function buildSubChunkGeometry(
             const hex = tv.color || "#b4bcc8"
             const isLogistics = tv.pipeKind === "logistics"
             const isOcCable = tv.pipeKind === "oc_cable"
-            const uv = atlas.getGtPipeSideUv(hex, tv.pipeKind, Boolean(tv.insulated))
-            const isHollowPipe = !tv.insulated && tv.pipeKind !== "cable" && !isLogistics && !isOcCable
+            const isInsulatedCable = Boolean(tv.insulated)
+            const uv = atlas.getGtPipeSideUv(hex, tv.pipeKind, isInsulatedCable, tv.sprayColor, tv.pipeTex)
+            const isHollowPipe = !isInsulatedCable && tv.pipeKind !== "cable" && !isLogistics && !isOcCable
             const thickness = tv.thickness ?? 0.5
-            const openUv = isHollowPipe ? atlas.getGtPipeOpenUv(hex, thickness) : undefined
+            const openUv = isHollowPipe
+              ? atlas.getGtPipeOpenUv(tv.sprayColor || hex, thickness)
+              : isInsulatedCable
+              ? atlas.getGtCableEndUv(hex)
+              : undefined
             emitPipeByMask(
               isLogistics ? cutBuf : opBuf,
               uv,
@@ -905,7 +973,7 @@ export function buildSubChunkGeometry(
               tv.connMask ?? 0,
               thickness,
               openUv,
-              isHollowPipe
+              isHollowPipe || isLogistics
             )
             continue
           }
@@ -955,7 +1023,7 @@ export function buildSubChunkGeometry(
               if (tv.chest) {
                 emitChest3D(tv.cutout ? trBuf : opBuf, baseFaces, atlas, wx, wy, wz, tv.facing ?? 3, false)
               } else if (tv.model === "forestry_machine") {
-                emitForestryMachine3D(opBuf, trBuf, atlas, baseFaces[4], wx, wy, wz, tv.facing ?? 3)
+                // Rendered by World3DEngine using Forestry's REAL RenderMachine .obj + 64x32 textures!
               } else {
                 const layer = tv.cutout ? "cutout" : "opaque"
                 emitCulledCube(tv.cutout ? cutBuf : opBuf, baseFaces, layer, false, selfId, x, y, z, wx, wy, wz)
@@ -1100,16 +1168,25 @@ export function buildSubChunkGeometry(
               emitHopper3D(buf, app.faces, wx, wy, wz, app.meta)
               break
 
+            case "tank": {
+              // Real BuildCraft BlockTank bounds (0.125..0.875 XZ, 0..1 Y), culling internal top/bottom seams when stacked!
+              let skip = 0
+              if (getBlockAtLocal(x, y + 1, z).app?.shape === "tank") skip |= 1 << 0
+              if (getBlockAtLocal(x, y - 1, z).app?.shape === "tank") skip |= 1 << 1
+              emitSubBoxFaces(cutBuf, app.faces, false, wx, wy, wz, 0.125, 0, 0.125, 0.875, 1, 0.875, true, skip)
+              break
+            }
+
             case "low_block":
               emitSubBoxFaces(buf, app.faces, app.emissive, wx, wy, wz, 0, 0, 0, 1, 0.9375, 1)
               break
 
             case "forestry_machine":
-              emitForestryMachine3D(opBuf, trBuf, atlas, app.faces[4], wx, wy, wz, 3)
+              // Rendered by World3DEngine using Forestry's REAL RenderMachine .obj + 64x32 textures!
               break
 
             case "launch_pad":
-              emitLaunchPad3D(opBuf, app.faces, atlas, wx, wy, wz)
+              emitLaunchPad3D(opBuf, app.faces, atlas, wx, wy, wz, selfId.toLowerCase().includes("landingpadfull"))
               break
 
             case "nasa_workbench":

@@ -248,4 +248,26 @@ export function registerWorldHttpRoutes(app: express.Express, config: Config): v
         res.type("application/json")
         res.sendFile(mapPath)
     })
+
+    // 5. Serve real extracted 3D models (.obj) and model textures (.png) from backend/data/world/models/
+    app.get("/api/world/models/:file", (req, res) => {
+        const raw = String(req.params.file || "")
+        if (!/^[a-zA-Z0-9._-]+$/.test(raw) || raw.includes("..")) {
+            res.status(400).end()
+            return
+        }
+        const ext = path.extname(raw).toLowerCase()
+        if (ext !== ".obj" && ext !== ".png") {
+            res.status(400).end()
+            return
+        }
+        const filePath = path.join(resolveWorldDataDir(), "models", raw)
+        if (!fs.existsSync(filePath)) {
+            res.status(404).end()
+            return
+        }
+        res.setHeader("Cache-Control", "public, max-age=600")
+        res.type(ext === ".png" ? "image/png" : "text/plain; charset=utf-8")
+        res.sendFile(filePath)
+    })
 }

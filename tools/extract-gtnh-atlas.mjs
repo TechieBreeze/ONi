@@ -1368,7 +1368,12 @@ function buildModdedBlockRules(texIndex, existingRules, extraBlockIds) {
   if (texIndex.has("minecraft:glass")) {
     blocks["Thaumcraft:blockJar"] = { all: "minecraft:glass", transparent: true }
   }
-  if (texIndex.has("minecraft:stonebrick")) blocks["EnderIO:blockReservoir"] = { all: "minecraft:stonebrick" }
+  const eioReservoir = pick(["enderio"], [/^reservoir$/i, /^reservoirmb$/i])
+  if (eioReservoir) {
+    blocks["EnderIO:blockReservoir"] = { all: eioReservoir, cutout: true }
+  } else if (texIndex.has("minecraft:stonebrick")) {
+    blocks["EnderIO:blockReservoir"] = { all: "minecraft:stonebrick" }
+  }
   if (texIndex.has("minecraft:dirt")) blocks["Ztones:cleanDirt"] = { all: "minecraft:dirt" }
   if (texIndex.has("minecraft:farmland_wet")) blocks["RandomThings:fertilizedDirt_tilled"] = { top: "minecraft:farmland_wet", bottom: "minecraft:dirt", side: "minecraft:dirt" }
   if (texIndex.has("minecraft:end_stone")) blocks["Botania:endStoneBrick"] = { all: "minecraft:end_stone" }
@@ -1376,7 +1381,9 @@ function buildModdedBlockRules(texIndex, existingRules, extraBlockIds) {
     blocks["cookingforblockheads:white_kitchen_floor"] = { all: "minecraft:wool_colored_white" }
   }
   if (texIndex.has("minecraft:iron_block")) blocks["Thaumcraft:blockTube"] = { all: "minecraft:iron_block" }
-  if (gtSteel) blocks["LogisticsPipes:logisticsPipeBlock"] = { all: gtSteel }
+  const lpBasic = pick(["logisticspipes"], [/^pipes\/new_texture\/basic$/i])
+  if (lpBasic) blocks["LogisticsPipes:logisticsPipeBlock"] = { all: lpBasic, cutout: true }
+  else if (gtSteel) blocks["LogisticsPipes:logisticsPipeBlock"] = { all: gtSteel }
 
   const eioConduit = pick(["enderio"], [/^conduitconnector$/i, /^machinechassis$/i])
   if (eioConduit) blocks["EnderIO:blockConduitBundle"] = { all: eioConduit }
@@ -1822,7 +1829,7 @@ async function main() {
       k.startsWith("galacticraftasteroids:") ||
       k.startsWith("galaxyspace:") ||
       k.startsWith("amunra:") ||
-      (k.startsWith("enderio:") && k.includes("conduit")) ||
+      (k.startsWith("enderio:") && (k.includes("conduit") || k.includes("reservoir"))) ||
       k.startsWith("logisticspipes:pipes/") ||
       k.startsWith("cropsnh:") ||
       k.startsWith("ironchest:") ||

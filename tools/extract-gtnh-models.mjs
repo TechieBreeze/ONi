@@ -1,0 +1,521 @@
+#!/usr/bin/env node
+/**
+ * Extracts REAL 3D models (.obj) and REAL model textures (.png) directly from
+ * the user's GTNH 2.9.3 client JARs into backend/data/world/models/:
+ *
+ * 1. Galacticraft & GalaxySpace native .obj + .png:
+ *    - tier3rocket.obj + tier3rocket.png
+ *    - tier4rocket.obj..tier8rocket.obj + tier4rocket.png..tier8rocket.png
+ *    - cargoRocket.obj + cargoRocket.png
+ *    - buggy.obj, buggyWheelLeft.obj, buggyWheelRight.obj + buggyMain.png, buggyWheels.png
+ *
+ * 2. Galacticraft Java ModelBase (.class bytecode -> exact UV-mapped .obj) + real .png:
+ *    - tier1rocket.obj + rocketT1.png  (from ModelRocketTier1.class)
+ *    - tier2rocket.obj + rocketT2.png  (from ModelTier2Rocket.class)
+ *    - lander.obj      + lander.png    (from ModelLander.class)
+ *
+ * 3. Forestry RenderMachine exact Techne 4-box .obj + real 64x32 .png textures:
+ *    - forestry_machine_base.obj, forestry_machine_rtank.obj, forestry_machine_ptank.obj
+ *    - forestry_<kind>_base.png, forestry_<kind>_rtank.png, forestry_<kind>_ptank.png
+ *      for carpenter, centrifuge, squeezer, fermenter, still, bottler, moistener
+ *
+ * Usage:
+ *   node tools/extract-gtnh-models.mjs --client "E:\mc\PrismLauncher\instances\GTNH-2.9.3-client"
+ */
+
+import fs from "fs"
+import path from "path"
+import zlib from "zlib"
+import { execFileSync } from "child_process"
+
+function parseArgs(argv) {
+  const args = {
+    client: "",
+    out: path.resolve(process.cwd(), "backend/data/world/models"),
+  }
+  for (let i = 2; i < argv.length; i++) {
+    if (argv[i] === "--client" && argv[i + 1]) args.client = argv[++i]
+    else if (argv[i] === "--out" && argv[i + 1]) args.out = path.resolve(argv[++i])
+  }
+  return args
+}
+
+function findModsDir(clientRoot) {
+  for (const cand of [
+    path.join(clientRoot, ".minecraft", "mods"),
+    path.join(clientRoot, "minecraft", "mods"),
+    path.join(clientRoot, "mods"),
+  ]) {
+    if (fs.existsSync(cand)) return cand
+  }
+  throw new Error(`Could not locate mods/ inside ${clientRoot}`)
+}
+
+function readZipEntryMap(zipPath) {
+  const buf = fs.readFileSync(zipPath)
+  const map = new Map()
+  let eocd = -1
+  for (let i = Math.max(0, buf.length - 65557); i <= buf.length - 22; i++) {
+    if (buf.readUInt32LE(i) === 0x06054b50) eocd = i
+  }
+  if (eocd < 0) return map
+  const cdCount = buf.readUInt16LE(eocd + 10)
+  let off = buf.readUInt32LE(eocd + 16)
+  for (let i = 0; i < cdCount && off + 46 <= buf.length; i++) {
+    if (buf.readUInt32LE(off) !== 0x02014b50) break
+    const method = buf.readUInt16LE(off + 10)
+    const compSize = buf.readUInt32LE(off + 20)
+    const nameLen = buf.readUInt16LE(off + 28)
+    const extraLen = buf.readUInt16LE(off + 30)
+    const commentLen = buf.readUInt16LE(off + 32)
+    const localOff = buf.readUInt32LE(off + 42)
+    const name = buf.toString("utf8", off + 46, off + 46 + nameLen)
+    off += 46 + nameLen + extraLen + commentLen
+    map.set(name, () => {
+      if (buf.readUInt32LE(localOff) !== 0x04034b50) return null
+      const lName = buf.readUInt16LE(localOff + 26)
+      const lExtra = buf.readUInt16LE(localOff + 28)
+      const start = localOff + 30 + lName + lExtra
+      const slice = buf.subarray(start, start + compSize)
+      if (method === 0) return Buffer.from(slice)
+      if (method === 8) return zlib.inflateRawSync(slice)
+      return null
+    })
+  }
+  return map
+}
+
+function findJar(modsDir, regex) {
+  for (const f of fs.readdirSync(modsDir)) {
+    if (regex.test(f)) return path.join(modsDir, f)
+  }
+  return null
+}
+
+/**
+ * Emits a standard Minecraft ModelBox (Techne cube) into an OBJ builder.
+ * Coordinates are in Minecraft ModelRenderer pixel units (16 px = 1 block).
+ * Transform: rotateZ(rz) * rotateY(ry) * rotateX(rx), then translate(px, py, pz),
+ * then apply caller-supplied world transform fn(x, y, z) -> [wx, wy, wz].
+ */
+function createObjBuilder() {
+  const verts = []
+  const uvs = []
+  const faces = []
+
+  function rotPoint(x, y, z, rx, ry, rz) {
+    // Minecraft ModelRenderer.render applies: glRotatef(rz,0,0,1), glRotatef(ry,0,1,0), glRotatef(rx,1,0,0)
+    // Rightmost (rx) acts on point first, then ry, then rz:
+    let x1 = x, y1 = y, z1 = z
+    if (rx) {
+      const c = Math.cos(rx), s = Math.sin(rx)
+      const ny = y1 * c - z1 * s
+      const nz = y1 * s + z1 * c
+      y1 = ny; z1 = nz
+    }
+    if (ry) {
+      const c = Math.cos(ry), s = Math.sin(ry)
+      const nx = x1 * c + z1 * s
+      const nz = -x1 * s + z1 * c
+      x1 = nx; z1 = nz
+    }
+    if (rz) {
+      const c = Math.cos(rz), s = Math.sin(rz)
+      const nx = x1 * c - y1 * s
+      const ny = x1 * s + y1 * c
+      x1 = nx; y1 = ny
+    }
+    return [x1, y1, z1]
+  }
+
+  function addTechneBox(box, texW, texH, toWorld) {
+    const { ox, oy, oz, dx, dy, dz, px, py, pz, rx, ry, rz, u, v, mirror } = box
+    const x0 = ox, x1 = ox + dx
+    const y0 = oy, y1 = oy + dy
+    const z0 = oz, z1 = oz + dz
+
+    const cornersRaw = [
+      [x0, y0, z0], // 0
+      [x1, y0, z0], // 1
+      [x1, y1, z0], // 2
+      [x0, y1, z0], // 3
+      [x0, y0, z1], // 4
+      [x1, y0, z1], // 5
+      [x1, y1, z1], // 6
+      [x0, y1, z1], // 7
+    ]
+
+    const vBase = verts.length + 1
+    for (const [cx, cy, cz] of cornersRaw) {
+      const [rX, rY, rZ] = rotPoint(cx, cy, cz, rx, ry, rz)
+      const [wx, wy, wz] = toWorld(rX + px, rY + py, rZ + pz)
+      verts.push([wx, wy, wz])
+    }
+
+    // Minecraft net.minecraft.client.model.ModelBox exact 6-quad UV layout:
+    // Each quad is [i0, i1, i2, i3] matching (u1, v0), (u0, v0), (u0, v1), (u1, v1)
+    const quadDefs = [
+      // +X (East): [5, 1, 2, 6]
+      { idx: [5, 1, 2, 6], u0: u + dz + dx, v0: v + dz, u1: u + dz + dx + dz, v1: v + dz + dy },
+      // -X (West): [0, 4, 7, 3]
+      { idx: [0, 4, 7, 3], u0: u, v0: v + dz, u1: u + dz, v1: v + dz + dy },
+      // -Y (Top in Techne): [5, 4, 0, 1]
+      { idx: [5, 4, 0, 1], u0: u + dz, v0: v, u1: u + dz + dx, v1: v + dz },
+      // +Y (Bottom in Techne): [2, 3, 7, 6]
+      { idx: [2, 3, 7, 6], u0: u + dz + dx, v0: v + dz, u1: u + dz + dx + dx, v1: v },
+      // -Z (Front): [1, 0, 3, 2]
+      { idx: [1, 0, 3, 2], u0: u + dz, v0: v + dz, u1: u + dz + dx, v1: v + dz + dy },
+      // +Z (Back): [4, 5, 6, 7]
+      { idx: [4, 5, 6, 7], u0: u + dz + dx + dz, v0: v + dz, u1: u + dz + dx + dz + dx, v1: v + dz + dy },
+    ]
+
+    for (const q of quadDefs) {
+      let qIdx = q.idx
+      if (mirror) {
+        qIdx = [q.idx[3], q.idx[2], q.idx[1], q.idx[0]]
+      }
+      const ua = q.u1 / texW
+      const ub = q.u0 / texW
+      const va = 1 - q.v0 / texH
+      const vb = 1 - q.v1 / texH
+      const vtBase = uvs.length + 1
+      uvs.push([ua, va], [ub, va], [ub, vb], [ua, vb])
+      faces.push([
+        [vBase + qIdx[0], vtBase + 0],
+        [vBase + qIdx[1], vtBase + 1],
+        [vBase + qIdx[2], vtBase + 2],
+        [vBase + qIdx[3], vtBase + 3],
+      ])
+    }
+  }
+
+  function buildObj(comment) {
+    const lines = [`# ${comment}`]
+    for (const [x, y, z] of verts) {
+      lines.push(`v ${x.toFixed(5)} ${y.toFixed(5)} ${z.toFixed(5)}`)
+    }
+    for (const [u, v] of uvs) {
+      lines.push(`vt ${u.toFixed(6)} ${v.toFixed(6)}`)
+    }
+    for (const f of faces) {
+      lines.push(`f ${f.map(([vi, ti]) => `${vi}/${ti}`).join(" ")}`)
+    }
+    return lines.join("\n") + "\n"
+  }
+
+  return { addTechneBox, buildObj, getBoxCount: () => faces.length / 6 }
+}
+
+/**
+ * Parses a Minecraft Java ModelBase constructor via `javap -c` and extracts EVERY
+ * ModelRenderer box (texOffset, addBox, setRotationPoint, setRotation, mirror, textureSize).
+ */
+function parseModelBaseBytecode(jarPath, className) {
+  const out = execFileSync("javap", ["-cp", jarPath, "-c", "-p", className], {
+    encoding: "utf8",
+    maxBuffer: 16 * 1024 * 1024,
+  })
+  const lines = out.split(/\r?\n/)
+
+  let inCtor = false
+  let texW = 64
+  let texH = 32
+  const parts = new Map() // fieldName -> { u, v, boxes: [], px, py, pz, rx, ry, rz, mirror, texW, texH }
+  const stack = []
+
+  const getPart = (name) => {
+    let p = parts.get(name)
+    if (!p) {
+      p = { name, u: 0, v: 0, boxes: [], px: 0, py: 0, pz: 0, rx: 0, ry: 0, rz: 0, mirror: false, texW: null, texH: null }
+      parts.set(name, p)
+    }
+    return p
+  }
+
+  const pushConst = (val) => stack.push(val)
+  const pop = () => (stack.length > 0 ? stack.pop() : 0)
+
+  for (const raw of lines) {
+    const line = raw.trim()
+    if (/^(public|private)\s+[\w.$]+\((?:float)?\);$/.test(line)) {
+      if (parts.size > 0) break
+      inCtor = true
+      stack.length = 0
+      continue
+    }
+    if (inCtor && (line === "}" || (/^(public|private|protected)\s/.test(line) && !line.includes("(" + ")")))) {
+      if (parts.size > 0) break
+      inCtor = false
+    }
+    if (!inCtor) continue
+
+    const m = line.match(/^\d+:\s+([a-z0-9_]+)(?:\s+(.*))?$/)
+    if (!m) continue
+    const op = m[1]
+    const rest = m[2] || ""
+
+    if (op === "fconst_0") pushConst(0)
+    else if (op === "fconst_1") pushConst(1)
+    else if (op === "fconst_2") pushConst(2)
+    else if (op === "iconst_m1") pushConst(-1)
+    else if (op.startsWith("iconst_")) pushConst(Number(op.slice(7)))
+    else if (op === "bipush" || op === "sipush") pushConst(Number(rest.split(/\s+/)[0]))
+    else if (op === "ldc" || op === "ldc_w" || op === "ldc2_w") {
+      const numMatch = rest.match(/\/\/\s*(?:float|double|int)\s+(-?[\d.eE+-]+)/)
+      pushConst(numMatch ? parseFloat(numMatch[1]) : 0)
+    } else if (op === "fneg" || op === "ineg") {
+      pushConst(-Number(pop()))
+    } else if (op === "fload_1") {
+      pushConst(0)
+    } else if (op === "aaload") {
+      const idx = pop()
+      const arr = pop()
+      stack.push({ field: `${arr && arr.field ? arr.field : "arr"}[${idx}]` })
+    } else if (op === "aastore") {
+      const val = pop()
+      const idx = pop()
+      const arr = pop()
+      if (val && val.newRenderer && arr && arr.field) {
+        const p = getPart(`${arr.field}[${idx}]`)
+        p.u = val.u
+        p.v = val.v
+      }
+    } else if (op === "getfield") {
+      const fm = rest.match(/Field\s+(?:[\w/$]+\.)?([\w$]+):/)
+      if (fm) stack.push({ field: fm[1] })
+    } else if (op === "putfield") {
+      const fm = rest.match(/Field\s+(?:[\w/$]+\.)?([\w$]+):/)
+      const fname = fm ? fm[1] : ""
+      const val = pop()
+      if (fname === "field_78090_t" || fname === "textureWidth") texW = Number(val)
+      else if (fname === "field_78089_u" || fname === "textureHeight") texH = Number(val)
+      else if (fname === "field_78809_i" || fname === "mirror") {
+        const target = pop()
+        if (target && target.field) getPart(target.field).mirror = Boolean(val)
+      } else if (fname === "field_78800_c" || fname === "rotationPointX") {
+        const target = pop()
+        if (target && target.field) getPart(target.field).px = Number(val)
+      } else if (fname === "field_78797_d" || fname === "rotationPointY") {
+        const target = pop()
+        if (target && target.field) getPart(target.field).py = Number(val)
+      } else if (fname === "field_78798_e" || fname === "rotationPointZ") {
+        const target = pop()
+        if (target && target.field) getPart(target.field).pz = Number(val)
+      } else if (val && val.newRenderer) {
+        const p = getPart(fname)
+        p.u = val.u
+        p.v = val.v
+      }
+    } else if (op === "invokespecial") {
+      if (rest.includes("ModelRenderer.\"<init>\":(Lnet/minecraft/client/model/ModelBase;II)V")) {
+        const v = Number(pop())
+        const u = Number(pop())
+        stack.push({ newRenderer: true, u, v })
+      } else if (rest.includes("setRotation:(Lnet/minecraft/client/model/ModelRenderer;FFF)V") || rest.includes("setStartingAngles:(Lnet/minecraft/client/model/ModelRenderer;FFF)V")) {
+        const rz = Number(pop())
+        const ry = Number(pop())
+        const rx = Number(pop())
+        const target = pop()
+        if (target && target.field) {
+          const p = getPart(target.field)
+          p.rx = rx; p.ry = ry; p.rz = rz
+        }
+      }
+    } else if (op === "invokevirtual") {
+      if (rest.includes("func_78790_a:(FFFIIIF)V") || rest.includes("addBox:(FFFIIIF)")) {
+        pop() // scaleFactor float
+        const dz = Number(pop())
+        const dy = Number(pop())
+        const dx = Number(pop())
+        const oz = Number(pop())
+        const oy = Number(pop())
+        const ox = Number(pop())
+        const target = pop()
+        if (target && target.field) {
+          getPart(target.field).boxes.push({ ox, oy, oz, dx, dy, dz })
+        }
+      } else if (rest.includes("func_78789_a:(FFFIII)Lnet/minecraft/client/model/ModelRenderer;") || rest.includes("addBox:(FFFIII)")) {
+        const dz = Number(pop())
+        const dy = Number(pop())
+        const dx = Number(pop())
+        const oz = Number(pop())
+        const oy = Number(pop())
+        const ox = Number(pop())
+        const target = pop()
+        if (target && target.field) {
+          getPart(target.field).boxes.push({ ox, oy, oz, dx, dy, dz })
+        }
+      } else if (rest.includes("func_78793_a:(FFF)V") || rest.includes("setRotationPoint:(FFF)V")) {
+        const pz = Number(pop())
+        const py = Number(pop())
+        const px = Number(pop())
+        const target = pop()
+        if (target && target.field) {
+          const p = getPart(target.field)
+          p.px = px; p.py = py; p.pz = pz
+        }
+      } else if (rest.includes("func_78787_b:(II)Lnet/minecraft/client/model/ModelRenderer;") || rest.includes("setTextureSize:(II)")) {
+        const th = Number(pop())
+        const tw = Number(pop())
+        const target = pop()
+        if (target && target.field) {
+          const p = getPart(target.field)
+          p.texW = tw; p.texH = th
+        }
+      }
+    }
+  }
+
+  return { texW, texH, parts: [...parts.values()].filter((p) => p.boxes.length > 0) }
+}
+
+function buildEntityObjFromModelBase(jarPath, className, comment, yShiftBlocks = 0) {
+  const parsed = parseModelBaseBytecode(jarPath, className)
+  const builder = createObjBuilder()
+  // Measure min/max Y so we can ground the model cleanly if needed
+  // Minecraft RenderTier1Rocket applies glScalef(-1, -1, 1) and scale 1/16:
+  // Techne Y points DOWN -> World Y = -techneY / 16
+  let minWorldY = Infinity
+  for (const p of parsed.parts) {
+    for (const b of p.boxes) {
+      for (const dy of [0, b.dy]) {
+        const wy = -(b.oy + dy + p.py) / 16
+        if (wy < minWorldY) minWorldY = wy
+      }
+    }
+  }
+  const groundOffset = Number.isFinite(minWorldY) ? -minWorldY + yShiftBlocks : 0
+
+  for (const p of parsed.parts) {
+    const tw = p.texW || parsed.texW
+    const th = p.texH || parsed.texH
+    for (const b of p.boxes) {
+      builder.addTechneBox(
+        { ...b, px: p.px, py: p.py, pz: p.pz, rx: p.rx, ry: p.ry, rz: p.rz, u: p.u, v: p.v, mirror: p.mirror },
+        tw,
+        th,
+        (x, y, z) => [-x / 16, -y / 16 + groundOffset, z / 16]
+      )
+    }
+  }
+  return {
+    obj: builder.buildObj(`${comment} (${parsed.parts.length} parts, ${builder.getBoxCount()} boxes, ${parsed.texW}x${parsed.texH})`),
+    boxCount: builder.getBoxCount(),
+    partCount: parsed.parts.length,
+  }
+}
+
+function buildForestryRenderMachineObjs(outDir) {
+  // Exact Forestry RenderMachine.java (4 ModelRenderer boxes, 64x32 Techne sheet, pivot (8,8,8)):
+  // basefront:    addBox(-8, -8, -8, 16, 4, 16) at (8,8,8), tex(0,0) on *_base.png
+  // baseback:     addBox(-8,  4, -8, 16, 4, 16) at (8,8,8), tex(0,0) on *_base.png
+  // resourceTank: addBox(-6, -8, -6, 12, 16, 6) at (8,8,8), tex(0,0) on *_tank_resource_empty.png
+  // productTank:  addBox(-6, -8,  0, 12, 16, 6) at (8,8,8), tex(0,0) on *_tank_product_empty.png
+  // Centered around (0,0,0) in block units [-0.5..+0.5] so Three.js can rotate by ForgeDirection identically to RenderMachine.render()!
+  const toCenteredBlock = (x, y, z) => [(x - 8) / 16, (y - 8) / 16, (z - 8) / 16]
+
+  const baseB = createObjBuilder()
+  baseB.addTechneBox({ ox: -8, oy: -8, oz: -8, dx: 16, dy: 4, dz: 16, px: 8, py: 8, pz: 8, rx: 0, ry: 0, rz: 0, u: 0, v: 0, mirror: false }, 64, 32, toCenteredBlock)
+  baseB.addTechneBox({ ox: -8, oy: 4, oz: -8, dx: 16, dy: 4, dz: 16, px: 8, py: 8, pz: 8, rx: 0, ry: 0, rz: 0, u: 0, v: 0, mirror: false }, 64, 32, toCenteredBlock)
+  fs.writeFileSync(path.join(outDir, "forestry_machine_base.obj"), baseB.buildObj("Forestry RenderMachine basefront + baseback"))
+
+  const rTankB = createObjBuilder()
+  rTankB.addTechneBox({ ox: -6, oy: -8, oz: -6, dx: 12, dy: 16, dz: 6, px: 8, py: 8, pz: 8, rx: 0, ry: 0, rz: 0, u: 0, v: 0, mirror: false }, 64, 32, toCenteredBlock)
+  fs.writeFileSync(path.join(outDir, "forestry_machine_rtank.obj"), rTankB.buildObj("Forestry RenderMachine resourceTank"))
+
+  const pTankB = createObjBuilder()
+  pTankB.addTechneBox({ ox: -6, oy: -8, oz: 0, dx: 12, dy: 16, dz: 6, px: 8, py: 8, pz: 8, rx: 0, ry: 0, rz: 0, u: 0, v: 0, mirror: false }, 64, 32, toCenteredBlock)
+  fs.writeFileSync(path.join(outDir, "forestry_machine_ptank.obj"), pTankB.buildObj("Forestry RenderMachine productTank"))
+}
+
+function main() {
+  const args = parseArgs(process.argv)
+  if (!args.client) {
+    console.error("Usage: node tools/extract-gtnh-models.mjs --client <GTNH_CLIENT_DIR> [--out backend/data/world/models]")
+    process.exit(1)
+  }
+
+  const modsDir = findModsDir(args.client)
+  fs.mkdirSync(args.out, { recursive: true })
+
+  const gcJar = findJar(modsDir, /^Galacticraft-.*\.jar$/i)
+  const gsJar = findJar(modsDir, /^GalaxySpace-.*\.jar$/i)
+  const forJar = findJar(modsDir, /^Forestry-.*\.jar$/i)
+
+  let count = 0
+  const extractEntry = (entries, src, dstName) => {
+    const reader = entries.get(src)
+    if (!reader) {
+      console.warn(`[Models] Missing entry: ${src}`)
+      return false
+    }
+    const data = reader()
+    if (!data) return false
+    fs.writeFileSync(path.join(args.out, dstName), data)
+    count++
+    return true
+  }
+
+  // 1. Galacticraft Core / Mars / Asteroids native .obj + .png + ModelBase conversions
+  if (gcJar) {
+    console.log(`[Models] Reading Galacticraft JAR: ${path.basename(gcJar)}`)
+    const gcEntries = readZipEntryMap(gcJar)
+    const gcDirect = [
+      ["assets/galacticraftcore/textures/model/rocketT1.png", "rocketT1.png"],
+      ["assets/galacticraftmars/textures/model/rocketT2.png", "rocketT2.png"],
+      ["assets/galacticraftcore/textures/model/lander.png", "lander.png"],
+      ["assets/galacticraftasteroids/models/tier3rocket.obj", "tier3rocket.obj"],
+      ["assets/galacticraftasteroids/textures/model/tier3rocket.png", "tier3rocket.png"],
+      ["assets/galacticraftmars/models/cargoRocket.obj", "cargoRocket.obj"],
+      ["assets/galacticraftmars/textures/model/cargoRocket.png", "cargoRocket.png"],
+      ["assets/galacticraftcore/models/buggy.obj", "buggy.obj"],
+      ["assets/galacticraftcore/models/buggyWheelLeft.obj", "buggyWheelLeft.obj"],
+      ["assets/galacticraftcore/models/buggyWheelRight.obj", "buggyWheelRight.obj"],
+      ["assets/galacticraftcore/textures/model/buggyMain.png", "buggyMain.png"],
+      ["assets/galacticraftcore/textures/model/buggyWheels.png", "buggyWheels.png"],
+    ]
+    for (const [src, dst] of gcDirect) extractEntry(gcEntries, src, dst)
+
+    const t1 = buildEntityObjFromModelBase(gcJar, "micdoodle8.mods.galacticraft.core.client.model.ModelRocketTier1", "Galacticraft Tier 1 Rocket")
+    fs.writeFileSync(path.join(args.out, "tier1rocket.obj"), t1.obj)
+    count++
+    console.log(`  -> tier1rocket.obj (${t1.partCount} parts, ${t1.boxCount} boxes)`)
+
+    const t2 = buildEntityObjFromModelBase(gcJar, "micdoodle8.mods.galacticraft.planets.mars.client.model.ModelTier2Rocket", "Galacticraft Tier 2 Rocket")
+    fs.writeFileSync(path.join(args.out, "tier2rocket.obj"), t2.obj)
+    count++
+    console.log(`  -> tier2rocket.obj (${t2.partCount} parts, ${t2.boxCount} boxes)`)
+
+    const lander = buildEntityObjFromModelBase(gcJar, "micdoodle8.mods.galacticraft.core.client.model.ModelLander", "Galacticraft Lander")
+    fs.writeFileSync(path.join(args.out, "lander.obj"), lander.obj)
+    count++
+    console.log(`  -> lander.obj (${lander.partCount} parts, ${lander.boxCount} boxes)`)
+  }
+
+  // 2. GalaxySpace Tier 4..8 Rockets native .obj + .png
+  if (gsJar) {
+    console.log(`[Models] Reading GalaxySpace JAR: ${path.basename(gsJar)}`)
+    const gsEntries = readZipEntryMap(gsJar)
+    for (let t = 4; t <= 8; t++) {
+      extractEntry(gsEntries, `assets/galaxyspace/models/tier${t}rocket.obj`, `tier${t}rocket.obj`)
+      extractEntry(gsEntries, `assets/galaxyspace/textures/model/tier${t}rocket.png`, `tier${t}rocket.png`)
+    }
+  }
+
+  // 3. Forestry RenderMachine exact 4-box .obj + real 64x32 machine textures
+  if (forJar) {
+    console.log(`[Models] Reading Forestry JAR: ${path.basename(forJar)}`)
+    const forEntries = readZipEntryMap(forJar)
+    buildForestryRenderMachineObjs(args.out)
+    count += 3
+    for (const kind of ["bottler", "carpenter", "centrifuge", "fermenter", "moistener", "squeezer", "still"]) {
+      extractEntry(forEntries, `assets/forestry/textures/blocks/${kind}_base.png`, `forestry_${kind}_base.png`)
+      extractEntry(forEntries, `assets/forestry/textures/blocks/${kind}_tank_resource_empty.png`, `forestry_${kind}_rtank.png`)
+      extractEntry(forEntries, `assets/forestry/textures/blocks/${kind}_tank_product_empty.png`, `forestry_${kind}_ptank.png`)
+    }
+  }
+
+  console.log(`[Models] SUCCESS! Extracted ${count} real model & texture assets into ${args.out}`)
+}
+
+main()

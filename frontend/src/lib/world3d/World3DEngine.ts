@@ -1,11 +1,13 @@
 import * as THREE from "three"
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js"
+import { OBJLoader } from "three/examples/jsm/loaders/OBJLoader.js"
 import type { worldModel } from "@oni/interface"
 import type { CameraMode, ShaderMode } from "../../stores/useWorldStore"
 import {
   buildSubChunkGeometry,
   decodeSubChunk,
   type DecodedSubChunk,
+  type ForestryMachineInstance,
 } from "./chunkMesher"
 import { TextureAtlasManager, type AtlasStatusInfo } from "./textureAtlas"
 
@@ -42,10 +44,17 @@ interface PlayerRenderEntry {
 
 interface EntityRenderEntry {
   group: THREE.Group
+  modelRoot: THREE.Group
   flameMesh: THREE.Mesh | null
+  modelKey: string
   targetPos: THREE.Vector3
   targetYawRad: number
   entity: worldModel.WorldEntity
+}
+
+interface ForestryRenderEntry {
+  group: THREE.Group
+  digest: string
 }
 
 export interface World3DCallbacks {
@@ -181,9 +190,17 @@ export class World3DEngine {
   private worldGroup = new THREE.Group()
   private machineGroup = new THREE.Group()
   private ocScreenGroup = new THREE.Group()
+  private forestryGroup = new THREE.Group()
   private playerGroup = new THREE.Group()
   private entityGroup = new THREE.Group()
   private skyDome: ReturnType<typeof createSkyDome>
+
+  private httpBase = ""
+  private objLoader = new OBJLoader()
+  private texLoader = new THREE.TextureLoader()
+  private objTemplateCache = new Map<string, Promise<THREE.Group | null>>()
+  private modelMaterialCache = new Map<string, THREE.MeshLambertMaterial>()
+  private forestryEntries = new Map<string, ForestryRenderEntry>()
 
   private hemiLight: THREE.HemisphereLight
   private sunLight: THREE.DirectionalLight
@@ -303,6 +320,7 @@ export class World3DEngine {
     this.scene.add(this.worldGroup)
     this.scene.add(this.machineGroup)
     this.scene.add(this.ocScreenGroup)
+    this.scene.add(this.forestryGroup)
     this.scene.add(this.playerGroup)
     this.scene.add(this.entityGroup)
 
@@ -326,7 +344,8 @@ export class World3DEngine {
   }
 
   public async loadRealAtlas(httpBase: string): Promise<boolean> {
-    const ok = await this.atlas.loadRemoteAtlas(httpBase)
+    this.httpBase = httpBase.replace(/\/+$/, "")
+    const ok = await this.atlas.loadRemoteAtlas(this.httpBase)
     if (ok) {
       this.opaqueMat.map = this.atlas.texture
       this.cutoutMat.map = this.atlas.texture
@@ -340,9 +359,132 @@ export class World3DEngine {
         this.decodedChunks.set(k, decodeSubChunk(dec.subChunk, this.atlas))
         this.dirtyCoords.add(k)
       }
+      this.syncForestryMachines()
+      for (const entry of this.entityEntries.values()) {
+        this.attachRealEntityModel(entry)
+      }
     }
     this.callbacks.onAtlasStatus?.(this.atlas.status)
     return ok
+  }
+
+  private getModelMaterial(pngFile: string, alphaTest = 0): THREE.MeshLambertMaterial {
+    const key = `${pngFile}|${alphaTest}`
+    let mat = this.modelMaterialCache.get(key)
+    if (mat) return mat
+    const tex = this.texLoader.load(`${this.httpBase}/api/world/models/${encodeURIComponent(pngFile)}`)
+    tex.magFilter = THREE.NearestFilter
+    tex.minFilter = THREE.NearestFilter
+    tex.generateMipmaps = false
+    tex.colorSpace = THREE.SRGBColorSpace
+    mat = new THREE.MeshLambertMaterial({
+      map: tex,
+      side: THREE.DoubleSide,
+      ...(alphaTest > 0 ? { alphaTest } : {}),
+    })
+    this.modelMaterialCache.set(key, mat)
+    return mat
+  }
+
+  private loadObjTemplate(objFile: string): Promise<THREE.Group | null> {
+    if (!this.httpBase) return Promise.resolve(null)
+    let p = this.objTemplateCache.get(objFile)
+    if (p) return p
+    p = new Promise<THREE.Group | null>((resolve) => {
+      this.objLoader.load(
+        `${this.httpBase}/api/world/models/${encodeURIComponent(objFile)}`,
+        (group) => {
+          group.traverse((child) => {
+            if (child instanceof THREE.Mesh) {
+              child.geometry.computeVertexNormals()
+            }
+          })
+          resolve(group)
+        },
+        undefined,
+        () => resolve(null)
+      )
+    })
+    this.objTemplateCache.set(objFile, p)
+    return p
+  }
+
+  private syncForestryMachines() {
+    const active = new Map<string, ForestryMachineInstance>()
+    for (const dec of this.decodedChunks.values()) {
+      for (const inst of dec.forestryMachines) {
+        active.set(`${inst.x}:${inst.y}:${inst.z}`, inst)
+      }
+    }
+
+    for (const [k, entry] of this.forestryEntries.entries()) {
+      if (!active.has(k)) {
+        this.disposeGroup(entry.group)
+        this.forestryGroup.remove(entry.group)
+        this.forestryEntries.delete(k)
+      }
+    }
+
+    if (!this.httpBase) return
+
+    // Exact Forestry RenderMachine.render() ForgeDirection Euler rotations (order = "ZYX")
+    const rotForFacing = (facing: number): [number, number, number] => {
+      switch (facing) {
+        case 5: return [0, Math.PI, -Math.PI / 2]           // EAST
+        case 4: return [0, 0, Math.PI / 2]                  // WEST
+        case 1: return [0, 0, 0]                            // UP
+        case 0: return [0, 0, Math.PI]                      // DOWN
+        case 3: return [Math.PI / 2, 0, Math.PI / 2]        // SOUTH
+        case 2:
+        default: return [-Math.PI / 2, 0, Math.PI / 2]      // NORTH
+      }
+    }
+
+    for (const [k, inst] of active.entries()) {
+      const digest = `${inst.kind}:${inst.facing}`
+      const existing = this.forestryEntries.get(k)
+      if (existing && existing.digest === digest) continue
+      if (existing) {
+        this.disposeGroup(existing.group)
+        this.forestryGroup.remove(existing.group)
+        this.forestryEntries.delete(k)
+      }
+
+      const group = new THREE.Group()
+      group.position.set(inst.x + 0.5, inst.y + 0.5, inst.z + 0.5)
+      const [rx, ry, rz] = rotForFacing(inst.facing)
+      group.rotation.order = "ZYX"
+      group.rotation.set(rx, ry, rz)
+      this.forestryGroup.add(group)
+      const entry: ForestryRenderEntry = { group, digest }
+      this.forestryEntries.set(k, entry)
+
+      const kind = inst.kind || "carpenter"
+      const shadowsOn = this.shaderMode !== "off"
+      Promise.all([
+        this.loadObjTemplate("forestry_machine_base.obj"),
+        this.loadObjTemplate("forestry_machine_rtank.obj"),
+        this.loadObjTemplate("forestry_machine_ptank.obj"),
+      ]).then(([baseTpl, rTpl, pTpl]) => {
+        if (this.forestryEntries.get(k) !== entry) return
+        const mountPart = (tpl: THREE.Group | null, mat: THREE.MeshLambertMaterial) => {
+          if (!tpl) return
+          const clone = tpl.clone(true)
+          clone.traverse((c) => {
+            if (c instanceof THREE.Mesh) {
+              c.material = mat
+              c.castShadow = shadowsOn
+              c.receiveShadow = shadowsOn
+              c.userData.sharedGeometry = true
+            }
+          })
+          group.add(clone)
+        }
+        mountPart(baseTpl, this.getModelMaterial(`forestry_${kind}_base.png`, 0))
+        mountPart(rTpl, this.getModelMaterial(`forestry_${kind}_rtank.png`, 0.45))
+        mountPart(pTpl, this.getModelMaterial(`forestry_${kind}_ptank.png`, 0.45))
+      })
+    }
   }
 
   private bindEvents() {
@@ -1083,8 +1225,9 @@ export class World3DEngine {
       }
     }
 
-    // 2b. Sync Live OpenComputers Multi-Block Screens (always visible even when machine wireframes are toggled off!)
+    // 2b. Sync Live OpenComputers Multi-Block Screens & Real Forestry RenderMachine 3D Models
     this.syncOcScreens(selectedDim, machines)
+    this.syncForestryMachines()
 
     // 3. Sync Online Players
     const activePlayers = new Set<string>()
@@ -1184,131 +1327,128 @@ export class World3DEngine {
     }
   }
 
-  private buildRocketEntityMesh(e: worldModel.WorldEntity): { group: THREE.Group; flameMesh: THREE.Mesh | null } {
-    const group = new THREE.Group()
-    const tier = Math.max(1, Math.min(8, e.tier ?? 1))
-    const tierColors = [
-      0xdc2626, // T1 red
-      0xea580c, // T2 orange
-      0x2563eb, // T3 blue
-      0x9333ea, // T4 purple
-      0x0891b2, // T5 cyan
-      0x16a34a, // T6 emerald
-      0xd97706, // T7 gold
-      0xe11d48, // T8 crimson
-    ]
-    const accentColor = tierColors[(tier - 1) % tierColors.length]
-
+  private resolveEntityAsset(e: worldModel.WorldEntity): {
+    objFile: string
+    pngFile: string
+    scale: number
+    tagY: number
+    extraParts?: Array<{ objFile: string; pngFile: string }>
+  } {
     if (e.kind === "buggy") {
-      const body = new THREE.Mesh(
-        new THREE.BoxGeometry(1.6, 0.6, 2.2),
-        new THREE.MeshLambertMaterial({ color: 0xe2e8f0 })
-      )
-      body.position.set(0, 0.55, 0)
-      body.castShadow = true
-      group.add(body)
-      const wheelMat = new THREE.MeshLambertMaterial({ color: 0x1e293b })
-      for (const [wx, wz] of [[-0.9, -0.7], [0.9, -0.7], [-0.9, 0.7], [0.9, 0.7]]) {
-        const w = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, 0.25, 10), wheelMat)
-        w.rotation.z = Math.PI / 2
-        w.position.set(wx, 0.32, wz)
-        group.add(w)
+      return {
+        objFile: "buggy.obj",
+        pngFile: "buggyMain.png",
+        scale: 0.72,
+        tagY: 2.2,
+        extraParts: [
+          { objFile: "buggyWheelLeft.obj", pngFile: "buggyWheels.png" },
+          { objFile: "buggyWheelRight.obj", pngFile: "buggyWheels.png" },
+        ],
       }
-      const tag = createNameTagSprite(e.name)
-      tag.position.set(0, 1.8, 0)
-      group.add(tag)
-      return { group, flameMesh: null }
     }
-
     if (e.kind === "lander") {
-      const pod = new THREE.Mesh(
-        new THREE.SphereGeometry(0.95, 12, 10),
-        new THREE.MeshLambertMaterial({ color: 0xf1f5f9 })
+      return { objFile: "lander.obj", pngFile: "lander.png", scale: 0.75, tagY: 3.4 }
+    }
+    if (e.kind === "cargo_rocket") {
+      return { objFile: "cargoRocket.obj", pngFile: "cargoRocket.png", scale: 0.9, tagY: 6.4 }
+    }
+    const tier = Math.max(1, Math.min(8, e.tier ?? 1))
+    if (tier === 1) return { objFile: "tier1rocket.obj", pngFile: "rocketT1.png", scale: 1.0, tagY: 5.4 }
+    if (tier === 2) return { objFile: "tier2rocket.obj", pngFile: "rocketT2.png", scale: 1.0, tagY: 5.8 }
+    if (tier === 3) return { objFile: "tier3rocket.obj", pngFile: "tier3rocket.png", scale: 0.9, tagY: 7.4 }
+    return {
+      objFile: `tier${tier}rocket.obj`,
+      pngFile: `tier${tier}rocket.png`,
+      scale: 0.88,
+      tagY: 8.6,
+    }
+  }
+
+  private attachRealEntityModel(entry: EntityRenderEntry) {
+    if (!this.httpBase) return
+    const e = entry.entity
+    const spec = this.resolveEntityAsset(e)
+    const shadowsOn = this.shaderMode !== "off"
+    const expectedKey = entry.modelKey
+
+    const files = [
+      { objFile: spec.objFile, pngFile: spec.pngFile },
+      ...(spec.extraParts || []),
+    ]
+
+    Promise.all(files.map((f) => this.loadObjTemplate(f.objFile))).then((templates) => {
+      if (this.entityEntries.get(e.id) !== entry || entry.modelKey !== expectedKey) return
+      const mainTpl = templates[0]
+      if (!mainTpl) return
+
+      // Clear any previous children in modelRoot
+      while (entry.modelRoot.children.length > 0) {
+        entry.modelRoot.remove(entry.modelRoot.children[0])
+      }
+
+      const container = new THREE.Group()
+      for (let i = 0; i < templates.length; i++) {
+        const tpl = templates[i]
+        if (!tpl) continue
+        const mat = this.getModelMaterial(files[i].pngFile, 0.1)
+        const clone = tpl.clone(true)
+        clone.traverse((c) => {
+          if (c instanceof THREE.Mesh) {
+            c.material = mat
+            c.castShadow = shadowsOn
+            c.receiveShadow = shadowsOn
+          }
+        })
+        container.add(clone)
+      }
+
+      container.scale.setScalar(spec.scale)
+      container.updateMatrixWorld(true)
+      const box = new THREE.Box3().setFromObject(container)
+      if (Number.isFinite(box.min.y)) {
+        // Align model bottom cleanly to the rocket's launch pad contact height
+        container.position.y -= box.min.y + 0.5
+      }
+      entry.modelRoot.add(container)
+    })
+  }
+
+  private buildRocketEntityMesh(e: worldModel.WorldEntity): {
+    group: THREE.Group
+    modelRoot: THREE.Group
+    flameMesh: THREE.Mesh | null
+  } {
+    const group = new THREE.Group()
+    const modelRoot = new THREE.Group()
+    group.add(modelRoot)
+
+    const spec = this.resolveEntityAsset(e)
+    const isRocket = e.kind !== "buggy" && e.kind !== "lander"
+    let flame: THREE.Mesh | null = null
+    if (isRocket) {
+      flame = new THREE.Mesh(
+        new THREE.ConeGeometry(0.45, 2.2, 10),
+        new THREE.MeshBasicMaterial({ color: 0xf97316, transparent: true, opacity: 0.88 })
       )
-      pod.position.set(0, 1.25, 0)
-      pod.castShadow = true
-      group.add(pod)
-      const legMat = new THREE.MeshLambertMaterial({ color: 0x64748b })
-      for (let i = 0; i < 4; i++) {
-        const ang = (i * Math.PI) / 2 + Math.PI / 4
-        const leg = new THREE.Mesh(new THREE.BoxGeometry(0.14, 1.0, 0.14), legMat)
-        leg.position.set(Math.cos(ang) * 0.9, 0.45, Math.sin(ang) * 0.9)
-        leg.rotation.z = Math.cos(ang) * 0.35
-        leg.rotation.x = -Math.sin(ang) * 0.35
-        group.add(leg)
-      }
-      const tag = createNameTagSprite(e.name)
-      tag.position.set(0, 2.8, 0)
-      group.add(tag)
-      return { group, flameMesh: null }
+      flame.rotation.x = Math.PI
+      flame.position.set(0, -1.1, 0)
+      flame.visible = (e.launchPhase ?? 0) >= 1
+      group.add(flame)
     }
 
-    const heightScale = 1 + (tier - 1) * 0.12
-    const bodyH = 2.6 * heightScale
-    const radius = 0.56 + Math.min(0.18, (tier - 1) * 0.025)
-
-    const hullMat = new THREE.MeshLambertMaterial({ color: 0xe2e8f0 })
-    const darkMat = new THREE.MeshLambertMaterial({ color: 0x334155 })
-    const accentMat = new THREE.MeshLambertMaterial({ color: accentColor })
-    const glassMat = new THREE.MeshLambertMaterial({ color: 0x38bdf8, emissive: 0x0c4a6e })
-
-    const body = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius * 1.04, bodyH, 12), hullMat)
-    body.position.set(0, 0.65 + bodyH * 0.5, 0)
-    body.castShadow = true
-    group.add(body)
-
-    const ring1 = new THREE.Mesh(new THREE.CylinderGeometry(radius * 1.03, radius * 1.03, 0.24, 12), accentMat)
-    ring1.position.set(0, 0.95, 0)
-    group.add(ring1)
-    const ring2 = new THREE.Mesh(new THREE.CylinderGeometry(radius * 1.03, radius * 1.03, 0.2, 12), accentMat)
-    ring2.position.set(0, 0.65 + bodyH - 0.3, 0)
-    group.add(ring2)
-
-    const coneH = 1.25 * heightScale
-    const cone = new THREE.Mesh(new THREE.ConeGeometry(radius, coneH, 12), accentMat)
-    cone.position.set(0, 0.65 + bodyH + coneH * 0.5, 0)
-    cone.castShadow = true
-    group.add(cone)
-
-    const porthole = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 0.14, 12), glassMat)
-    porthole.rotation.x = Math.PI / 2
-    porthole.position.set(0, 0.65 + bodyH * 0.66, radius * 0.92)
-    group.add(porthole)
-
-    for (let i = 0; i < 4; i++) {
-      const ang = (i * Math.PI) / 2
-      const fin = new THREE.Mesh(new THREE.BoxGeometry(0.1, 1.05, 0.62), accentMat)
-      fin.position.set(Math.sin(ang) * (radius + 0.26), 0.72, Math.cos(ang) * (radius + 0.26))
-      fin.rotation.y = ang
-      fin.castShadow = true
-      group.add(fin)
-
-      if (tier >= 2 && (i === 0 || i === 2)) {
-        const booster = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.22, bodyH * 0.62, 8), hullMat)
-        booster.position.set(Math.sin(ang) * (radius + 0.22), 0.65 + bodyH * 0.32, Math.cos(ang) * (radius + 0.22))
-        group.add(booster)
-      }
-    }
-
-    const nozzle = new THREE.Mesh(new THREE.CylinderGeometry(radius * 0.52, radius * 0.76, 0.48, 12), darkMat)
-    nozzle.position.set(0, 0.42, 0)
-    group.add(nozzle)
-
-    const flame = new THREE.Mesh(
-      new THREE.ConeGeometry(radius * 0.65, 2.2, 10),
-      new THREE.MeshBasicMaterial({ color: 0xf97316, transparent: true, opacity: 0.88 })
-    )
-    flame.rotation.x = Math.PI
-    flame.position.set(0, -0.75, 0)
-    flame.visible = (e.launchPhase ?? 0) >= 1
-    group.add(flame)
-
+    const tier = Math.max(1, Math.min(8, e.tier ?? 1))
     const fuelPct = e.maxFuel && e.maxFuel > 0 ? ` · ${Math.round(((e.fuel ?? 0) / e.maxFuel) * 100)}%` : ""
-    const tag = createNameTagSprite(`T${tier} 火箭${fuelPct}`)
-    tag.position.set(0, 0.65 + bodyH + coneH + 0.65, 0)
+    const label =
+      e.kind === "buggy" || e.kind === "lander"
+        ? e.name
+        : e.kind === "cargo_rocket"
+        ? `货运火箭${fuelPct}`
+        : `T${tier} 火箭${fuelPct}`
+    const tag = createNameTagSprite(label)
+    tag.position.set(0, spec.tagY, 0)
     group.add(tag)
 
-    return { group, flameMesh: flame }
+    return { group, modelRoot, flameMesh: flame }
   }
 
   private syncEntities(selectedDim: number, entities: Record<string, worldModel.WorldEntity>) {
@@ -1317,6 +1457,7 @@ export class World3DEngine {
       if (e.dim !== selectedDim) continue
       activeIds.add(e.id)
       const yawRad = (-e.yaw * Math.PI) / 180
+      const modelKey = `${e.kind}:${e.tier ?? 1}`
       let entry = this.entityEntries.get(e.id)
       if (!entry) {
         const built = this.buildRocketEntityMesh(e)
@@ -1325,16 +1466,23 @@ export class World3DEngine {
         this.entityGroup.add(built.group)
         entry = {
           group: built.group,
+          modelRoot: built.modelRoot,
           flameMesh: built.flameMesh,
+          modelKey,
           targetPos: new THREE.Vector3(e.x, e.y, e.z),
           targetYawRad: yawRad,
           entity: e,
         }
         this.entityEntries.set(e.id, entry)
+        this.attachRealEntityModel(entry)
       } else {
         entry.entity = e
         entry.targetPos.set(e.x, e.y, e.z)
         entry.targetYawRad = yawRad
+        if (entry.modelKey !== modelKey) {
+          entry.modelKey = modelKey
+          this.attachRealEntityModel(entry)
+        }
         if (entry.flameMesh) {
           entry.flameMesh.visible = (e.launchPhase ?? 0) >= 1
         }
@@ -1418,17 +1566,21 @@ export class World3DEngine {
   }
 
   private disposeGroup(group: THREE.Group) {
+    const sharedMats = new Set<THREE.Material>([
+      this.opaqueMat,
+      this.cutoutMat,
+      this.transparentMat,
+      ...this.modelMaterialCache.values(),
+    ])
     group.traverse((obj) => {
       if (obj instanceof THREE.Mesh || obj instanceof THREE.LineSegments) {
-        obj.geometry?.dispose()
-        if (
-          obj.material &&
-          obj.material !== this.opaqueMat &&
-          obj.material !== this.cutoutMat &&
-          obj.material !== this.transparentMat
-        ) {
-          if (Array.isArray(obj.material)) obj.material.forEach((m) => m.dispose())
-          else obj.material.dispose()
+        if (!obj.userData.sharedGeometry) obj.geometry?.dispose()
+        if (obj.material) {
+          if (Array.isArray(obj.material)) {
+            obj.material.forEach((m) => { if (!sharedMats.has(m)) m.dispose() })
+          } else if (!sharedMats.has(obj.material)) {
+            obj.material.dispose()
+          }
         }
       } else if (obj instanceof THREE.Sprite) {
         obj.material.map?.dispose()
@@ -1593,8 +1745,14 @@ export class World3DEngine {
       entry.texture.dispose()
       this.disposeGroup(entry.group)
     }
+    for (const entry of this.forestryEntries.values()) this.disposeGroup(entry.group)
     for (const entry of this.playerEntries.values()) this.disposeGroup(entry.group)
     for (const entry of this.entityEntries.values()) this.disposeGroup(entry.group)
+    for (const mat of this.modelMaterialCache.values()) {
+      mat.map?.dispose()
+      mat.dispose()
+    }
+    this.modelMaterialCache.clear()
     this.skyDome.mesh.geometry.dispose()
     ;(this.skyDome.mesh.material as THREE.Material).dispose()
     this.opaqueMat.dispose()
