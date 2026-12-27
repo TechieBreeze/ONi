@@ -67,26 +67,26 @@ function parseCoordKey(k: string): [number, number, number] {
 
 function createNameTagSprite(text: string): THREE.Sprite {
   const canvas = document.createElement("canvas")
-  canvas.width = 256
+  canvas.width = 384
   canvas.height = 64
   const ctx = canvas.getContext("2d")!
-  ctx.fillStyle = "rgba(15, 23, 42, 0.8)"
+  ctx.fillStyle = "rgba(15, 23, 42, 0.82)"
   ctx.beginPath()
-  ctx.roundRect(8, 12, 240, 40, 12)
+  ctx.roundRect(8, 10, 368, 44, 14)
   ctx.fill()
-  ctx.strokeStyle = "rgba(56, 189, 248, 0.75)"
+  ctx.strokeStyle = "rgba(56, 189, 248, 0.78)"
   ctx.lineWidth = 2
   ctx.stroke()
   ctx.font = "bold 24px system-ui, -apple-system, sans-serif"
   ctx.fillStyle = "#f8fafc"
   ctx.textAlign = "center"
   ctx.textBaseline = "middle"
-  ctx.fillText(text.slice(0, 16), 128, 33)
+  ctx.fillText(text.slice(0, 24), 192, 33)
 
   const tex = new THREE.CanvasTexture(canvas)
   const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false })
   const sprite = new THREE.Sprite(mat)
-  sprite.scale.set(2.4, 0.6, 1)
+  sprite.scale.set(3.0, 0.52, 1)
   return sprite
 }
 
@@ -1304,7 +1304,7 @@ export class World3DEngine {
     group.add(flame)
 
     const fuelPct = e.maxFuel && e.maxFuel > 0 ? ` · ${Math.round(((e.fuel ?? 0) / e.maxFuel) * 100)}%` : ""
-    const tag = createNameTagSprite(`${e.name}${fuelPct}`)
+    const tag = createNameTagSprite(`T${tier} 火箭${fuelPct}`)
     tag.position.set(0, 0.65 + bodyH + coneH + 0.65, 0)
     group.add(tag)
 
