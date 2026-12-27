@@ -22,6 +22,15 @@ interface MachineRenderEntry {
   machine: worldModel.WorldMachine
 }
 
+interface OcScreenRenderEntry {
+  group: THREE.Group
+  mesh: THREE.Mesh
+  canvas: HTMLCanvasElement
+  texture: THREE.CanvasTexture
+  digest: string
+  machineId: string
+}
+
 interface PlayerRenderEntry {
   group: THREE.Group
   head: THREE.Mesh
@@ -163,6 +172,7 @@ export class World3DEngine {
 
   private worldGroup = new THREE.Group()
   private machineGroup = new THREE.Group()
+  private ocScreenGroup = new THREE.Group()
   private playerGroup = new THREE.Group()
   private skyDome: ReturnType<typeof createSkyDome>
 
@@ -181,6 +191,7 @@ export class World3DEngine {
   private dirtyCoords = new Set<string>()
 
   private machineEntries = new Map<string, MachineRenderEntry>()
+  private ocScreenEntries = new Map<string, OcScreenRenderEntry>()
   private playerEntries = new Map<string, PlayerRenderEntry>()
 
   private raycaster = new THREE.Raycaster()
@@ -281,6 +292,7 @@ export class World3DEngine {
 
     this.scene.add(this.worldGroup)
     this.scene.add(this.machineGroup)
+    this.scene.add(this.ocScreenGroup)
     this.scene.add(this.playerGroup)
 
     this.orbit = new OrbitControls(this.camera, this.renderer.domElement)
@@ -773,17 +785,170 @@ export class World3DEngine {
   }
 
   private raycastMachine() {
-    if (!this.machineGroup.visible) return
     this.raycaster.setFromCamera(this.pointer, this.camera)
     const pickables: THREE.Object3D[] = []
-    for (const entry of this.machineEntries.values()) {
-      pickables.push(entry.boxMesh, entry.beaconMesh)
+    if (this.machineGroup.visible) {
+      for (const entry of this.machineEntries.values()) {
+        pickables.push(entry.boxMesh, entry.beaconMesh)
+      }
     }
+    for (const sEntry of this.ocScreenEntries.values()) {
+      pickables.push(sEntry.mesh)
+    }
+    if (pickables.length === 0) return
     const hits = this.raycaster.intersectObjects(pickables, false)
     if (hits.length > 0) {
       const machineId = hits[0].object.userData.machineId as string | undefined
       if (machineId) {
         this.callbacks.onSelectMachine(machineId)
+      }
+    }
+  }
+
+  private renderOcScreenToCanvas(canvas: HTMLCanvasElement, scr: worldModel.WorldOcScreen) {
+    const cols = Math.max(1, scr.cols || 50)
+    const rows = Math.max(1, scr.rows || 16)
+    const aspect = Math.max(0.25, (scr.widthBlocks || 1) / Math.max(1, scr.heightBlocks || 1))
+    const cw = Math.min(1024, Math.max(256, Math.round(cols * 10)))
+    const ch = Math.min(1024, Math.max(128, Math.round(cw / aspect)))
+    if (canvas.width !== cw || canvas.height !== ch) {
+      canvas.width = cw
+      canvas.height = ch
+    }
+    const ctx = canvas.getContext("2d")!
+    // Dark CRT screen backing
+    ctx.fillStyle = scr.powered ? "#070a0f" : "#11161f"
+    ctx.fillRect(0, 0, cw, ch)
+
+    if (!scr.powered) {
+      // Subtle standby indicator dot
+      ctx.fillStyle = "rgba(148, 163, 184, 0.25)"
+      ctx.font = `600 ${Math.max(14, Math.floor(ch * 0.08))}px monospace`
+      ctx.textAlign = "center"
+      ctx.textBaseline = "middle"
+      ctx.fillText("OC SCREEN (OFF)", cw / 2, ch / 2)
+      return
+    }
+
+    const padX = Math.max(4, Math.round(cw * 0.02))
+    const padY = Math.max(4, Math.round(ch * 0.02))
+    const innerW = cw - padX * 2
+    const innerH = ch - padY * 2
+    const cellW = innerW / cols
+    const cellH = innerH / rows
+
+    const fontPx = Math.max(6, Math.floor(Math.min(cellH * 0.88, cellW * 1.62)))
+    ctx.font = `600 ${fontPx}px Consolas, "JetBrains Mono", "Cascadia Mono", monospace`
+    ctx.textAlign = "left"
+    ctx.textBaseline = "top"
+
+    const hexStr = (rgb: number) => `#${(rgb & 0xffffff).toString(16).padStart(6, "0")}`
+    const defaultFg = scr.tier === 0 ? "#33ff66" : "#f8fafc"
+
+    const lines = scr.lines || []
+    const colors = scr.colors || []
+
+    for (let y = 0; y < rows; y++) {
+      const line = lines[y] || ""
+      const rowCols = colors[y]
+      const py = padY + y * cellH
+
+      if (rowCols && rowCols.length >= 3) {
+        let x = 0
+        for (let i = 0; i + 2 < rowCols.length && x < cols; i += 3) {
+          const cnt = Math.max(0, rowCols[i])
+          const fg = rowCols[i + 1]
+          const bg = rowCols[i + 2]
+          const endX = Math.min(cols, x + cnt)
+          const runW = endX - x
+          if (runW > 0) {
+            if ((bg & 0xffffff) !== 0) {
+              ctx.fillStyle = hexStr(bg)
+              ctx.fillRect(padX + x * cellW, py, runW * cellW + 0.6, cellH + 0.6)
+            }
+            const seg = line.slice(x, endX)
+            if (seg.trim().length > 0) {
+              ctx.fillStyle = hexStr(fg)
+              for (let k = 0; k < seg.length; k++) {
+                const chChar = seg[k]
+                if (chChar !== " ") {
+                  ctx.fillText(chChar, padX + (x + k) * cellW, py + (cellH - fontPx) * 0.45)
+                }
+              }
+            }
+          }
+          x = endX
+        }
+      } else if (line.trim().length > 0) {
+        ctx.fillStyle = defaultFg
+        for (let x = 0; x < Math.min(cols, line.length); x++) {
+          const chChar = line[x]
+          if (chChar !== " ") {
+            ctx.fillText(chChar, padX + x * cellW, py + (cellH - fontPx) * 0.45)
+          }
+        }
+      }
+    }
+  }
+
+  private syncOcScreens(selectedDim: number, machines: Record<string, worldModel.WorldMachine>) {
+    const activeScreenIds = new Set<string>()
+    for (const m of Object.values(machines)) {
+      if (m.dim !== selectedDim || !m.ocScreen) continue
+      const scr = m.ocScreen
+      activeScreenIds.add(m.id)
+      const digest = JSON.stringify(scr)
+      let entry = this.ocScreenEntries.get(m.id)
+
+      const wBlocks = Math.max(1, scr.widthBlocks || 1)
+      const hBlocks = Math.max(1, scr.heightBlocks || 1)
+      const yawDeg = scr.yaw === 4 ? -90 : scr.yaw === 2 ? 180 : scr.yaw === 5 ? 90 : 0
+      const pitchDeg = scr.pitch === 0 ? 90 : scr.pitch === 1 ? -90 : 0
+
+      if (!entry) {
+        const group = new THREE.Group()
+        group.position.set(m.x + 0.5, m.y + 0.5, m.z + 0.5)
+        group.rotation.order = "YXZ"
+        group.rotation.y = (yawDeg * Math.PI) / 180
+        group.rotation.x = (pitchDeg * Math.PI) / 180
+
+        const canvas = document.createElement("canvas")
+        this.renderOcScreenToCanvas(canvas, scr)
+        const texture = new THREE.CanvasTexture(canvas)
+        texture.minFilter = THREE.LinearFilter
+        texture.magFilter = THREE.NearestFilter
+        texture.generateMipmaps = false
+        texture.colorSpace = THREE.SRGBColorSpace
+
+        const geo = new THREE.PlaneGeometry(Math.max(0.2, wBlocks - 0.14), Math.max(0.2, hBlocks - 0.14))
+        const mat = new THREE.MeshBasicMaterial({ map: texture, toneMapped: false })
+        const mesh = new THREE.Mesh(geo, mat)
+        mesh.position.set((wBlocks - 1) * 0.5, (hBlocks - 1) * 0.5, 0.509)
+        mesh.userData.machineId = m.id
+        group.add(mesh)
+
+        this.ocScreenGroup.add(group)
+        entry = { group, mesh, canvas, texture, digest, machineId: m.id }
+        this.ocScreenEntries.set(m.id, entry)
+      } else if (entry.digest !== digest) {
+        entry.digest = digest
+        entry.group.position.set(m.x + 0.5, m.y + 0.5, m.z + 0.5)
+        entry.group.rotation.y = (yawDeg * Math.PI) / 180
+        entry.group.rotation.x = (pitchDeg * Math.PI) / 180
+        entry.mesh.geometry.dispose()
+        entry.mesh.geometry = new THREE.PlaneGeometry(Math.max(0.2, wBlocks - 0.14), Math.max(0.2, hBlocks - 0.14))
+        entry.mesh.position.set((wBlocks - 1) * 0.5, (hBlocks - 1) * 0.5, 0.509)
+        this.renderOcScreenToCanvas(entry.canvas, scr)
+        entry.texture.needsUpdate = true
+      }
+    }
+
+    for (const [id, entry] of this.ocScreenEntries.entries()) {
+      if (!activeScreenIds.has(id)) {
+        entry.texture.dispose()
+        this.disposeGroup(entry.group)
+        this.ocScreenGroup.remove(entry.group)
+        this.ocScreenEntries.delete(id)
       }
     }
   }
@@ -905,6 +1070,9 @@ export class World3DEngine {
         this.machineEntries.delete(id)
       }
     }
+
+    // 2b. Sync Live OpenComputers Multi-Block Screens (always visible even when machine wireframes are toggled off!)
+    this.syncOcScreens(selectedDim, machines)
 
     // 3. Sync Online Players
     const activePlayers = new Set<string>()
@@ -1231,6 +1399,10 @@ export class World3DEngine {
     this.orbit.dispose()
     for (const entry of this.chunkEntries.values()) this.disposeGroup(entry.group)
     for (const entry of this.machineEntries.values()) this.disposeGroup(entry.group)
+    for (const entry of this.ocScreenEntries.values()) {
+      entry.texture.dispose()
+      this.disposeGroup(entry.group)
+    }
     for (const entry of this.playerEntries.values()) this.disposeGroup(entry.group)
     this.skyDome.mesh.geometry.dispose()
     ;(this.skyDome.mesh.material as THREE.Material).dispose()

@@ -123,6 +123,21 @@ public class TileVisualInspector {
     private static Class<?> lpPipeTileClass;
     private static Field lpPipeConnsBuffer;
 
+    // Forestry machines / apiculture / alveary reflection
+    private static Class<?> forestryTileBaseClass;
+    private static Method forestryGetOrientation;
+
+    // OpenComputers TileEntities reflection
+    private static Class<?> ocRotatableClass;
+    private static Method ocRotFacing;
+    private static Class<?> ocComputerClass;
+    private static Method ocCompIsRunning;
+    private static Class<?> ocScreenClass;
+    private static Method ocScreenTier;
+    private static Class<?> ocCaseClass;
+    private static Method ocCaseTier;
+    private static Class<?> ocCableClass;
+
     private static final String[] GT_DYE_HEX = new String[] {
         "#1f2937", "#dc2626", "#16a34a", "#78350f",
         "#2563eb", "#9333ea", "#06b6d4", "#9ca3af",
@@ -279,6 +294,31 @@ public class TileVisualInspector {
         try {
             lpPipeTileClass = Class.forName("logisticspipes.pipes.basic.LogisticsTileGenericPipe");
             lpPipeConnsBuffer = findDeclaredField(lpPipeTileClass, "pipeConnectionsBuffer");
+        } catch (Throwable ignored) {}
+
+        try {
+            forestryTileBaseClass = Class.forName("forestry.core.tiles.TileForestry");
+            forestryGetOrientation = findMethod(forestryTileBaseClass, "getOrientation");
+        } catch (Throwable ignored) {}
+
+        try {
+            ocRotatableClass = Class.forName("li.cil.oc.common.tileentity.traits.Rotatable");
+            ocRotFacing = findMethod(ocRotatableClass, "facing");
+        } catch (Throwable ignored) {}
+        try {
+            ocComputerClass = Class.forName("li.cil.oc.common.tileentity.traits.Computer");
+            ocCompIsRunning = findMethod(ocComputerClass, "isRunning");
+        } catch (Throwable ignored) {}
+        try {
+            ocScreenClass = Class.forName("li.cil.oc.common.tileentity.Screen");
+            ocScreenTier = findMethod(ocScreenClass, "tier");
+        } catch (Throwable ignored) {}
+        try {
+            ocCaseClass = Class.forName("li.cil.oc.common.tileentity.Case");
+            ocCaseTier = findMethod(ocCaseClass, "tier");
+        } catch (Throwable ignored) {}
+        try {
+            ocCableClass = Class.forName("li.cil.oc.common.tileentity.Cable");
         } catch (Throwable ignored) {}
     }
 
@@ -549,6 +589,13 @@ public class TileVisualInspector {
         }
         if (lpPipeTileClass != null && lpPipeTileClass.isInstance(te)) {
             return inspectLogisticsPipe(te, localIdx);
+        }
+        String clsName = te.getClass().getName();
+        if (clsName.startsWith("li.cil.oc.common.tileentity.")) {
+            return inspectOpenComputers(te, localIdx);
+        }
+        if (clsName.startsWith("forestry.")) {
+            return inspectForestryMachine(te, localIdx);
         }
         return null;
     }
@@ -1031,6 +1078,192 @@ public class TileVisualInspector {
             obj.addProperty("thickness", 0.44f);
             obj.addProperty("color", "#7dd3fc");
             return obj;
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    private static JsonObject buildFacingFaces(int localIdx, int facing, String top, String bottom, String side, String front, String back) {
+        int dir = facing >= 0 && facing < 6 ? facing : 3;
+        int opp = ForgeDirection.getOrientation(dir).getOpposite().ordinal();
+        JsonArray sides = new JsonArray();
+        for (int s = 0; s < 6; s++) {
+            JsonArray arr = new JsonArray();
+            if (s == dir && front != null) arr.add(new JsonPrimitive(front));
+            else if (s == opp && back != null) arr.add(new JsonPrimitive(back));
+            else if (s == 1 && top != null) arr.add(new JsonPrimitive(top));
+            else if (s == 0 && bottom != null) arr.add(new JsonPrimitive(bottom));
+            else arr.add(new JsonPrimitive(side != null ? side : top));
+            sides.add(arr);
+        }
+        JsonObject obj = new JsonObject();
+        obj.addProperty("idx", localIdx);
+        obj.addProperty("type", "te_faces");
+        obj.addProperty("facing", dir);
+        obj.add("sides", sides);
+        return obj;
+    }
+
+    private static JsonObject inspectForestryMachine(TileEntity te, int localIdx) {
+        try {
+            String simple = te.getClass().getSimpleName();
+            if (simple.contains("Wood") || simple.contains("Leaves") || simple.contains("Sapling")
+                || simple.contains("Fruit") || simple.contains("Candle") || simple.contains("Chest")
+                || simple.contains("Swarm")) {
+                return null;
+            }
+
+            int dir = (forestryTileBaseClass != null && forestryTileBaseClass.isInstance(te) && forestryGetOrientation != null)
+                ? parseFacing(forestryGetOrientation.invoke(te))
+                : 3;
+            if (dir < 2 || dir > 5) dir = 3;
+
+            if ("TileApiary".equals(simple)) {
+                return buildFacingFaces(localIdx, dir, "i:forestry:apiary.1", "i:forestry:apiary.0", "i:forestry:apiary.2", "i:forestry:apiary.4", null);
+            }
+            if ("TileBeehouse".equals(simple)) {
+                return buildFacingFaces(localIdx, dir, "i:forestry:beehouse.1", "i:forestry:beehouse.0", "i:forestry:beehouse.2", "i:forestry:beehouse.4", null);
+            }
+            if ("TileFabricator".equals(simple)) {
+                return buildFacingFaces(localIdx, dir, "i:forestry:fabricator.1", "i:forestry:fabricator.0", "i:forestry:fabricator.2", "i:forestry:fabricator.3", null);
+            }
+            if ("TileWorktable".equals(simple)) {
+                return buildFacingFaces(localIdx, dir, "i:forestry:worktable.1", "i:forestry:worktable.0", "i:forestry:worktable.2", "i:forestry:worktable.3", null);
+            }
+            if ("TileRaintank".equals(simple)) {
+                return buildFacingFaces(localIdx, dir, "i:forestry:raintank.0", "i:forestry:raintank.0", "i:forestry:raintank.1", "i:forestry:raintank.1", null);
+            }
+            if (simple.startsWith("TileAlveary")) {
+                String side = "i:forestry:apiculture/alveary.plain";
+                if (simple.contains("Swarmer")) side = "i:forestry:apiculture/alveary.swarmer.off";
+                else if (simple.contains("Fan")) side = "i:forestry:apiculture/alveary.fan.off";
+                else if (simple.contains("Heater")) side = "i:forestry:apiculture/alveary.heater.off";
+                else if (simple.contains("Hygro")) side = "i:forestry:apiculture/alveary.valve";
+                else if (simple.contains("Stabiliser")) side = "i:forestry:apiculture/alveary.stabiliser";
+                else if (simple.contains("Sieve")) side = "i:forestry:apiculture/alveary.sieve";
+                return buildFacingFaces(localIdx, dir, "i:forestry:apiculture/alveary.bottom", "i:forestry:apiculture/alveary.bottom", side, side, null);
+            }
+
+            String factoryKey = null;
+            if ("TileCarpenter".equals(simple)) factoryKey = "carpenter";
+            else if ("TileCentrifuge".equals(simple)) factoryKey = "centrifuge";
+            else if ("TileSqueezer".equals(simple)) factoryKey = "squeezer";
+            else if ("TileFermenter".equals(simple)) factoryKey = "fermenter";
+            else if ("TileStill".equals(simple)) factoryKey = "still";
+            else if ("TileBottler".equals(simple)) factoryKey = "bottler";
+            else if ("TileMoistener".equals(simple)) factoryKey = "moistener";
+            if (factoryKey != null) {
+                return buildFacingFaces(localIdx, dir, "i:forestry:" + factoryKey + "_base", "i:forestry:" + factoryKey + "_base", "i:forestry:" + factoryKey + ".0", "i:forestry:" + factoryKey + ".0", null);
+            }
+            return null;
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    private static final String[] OC_TIER_HEX = new String[] { "#cbd5e1", "#facc15", "#38bdf8", "#c084fc" };
+
+    private static JsonObject inspectOpenComputers(TileEntity te, int localIdx) {
+        try {
+            String simple = te.getClass().getSimpleName();
+            if ("Keyboard".equals(simple) || "Print".equals(simple) || "Waypoint".equals(simple)) {
+                return null;
+            }
+
+            // OpenComputers Cable: detect neighbor OC / connectable TileEntities for exact 6-bit mask
+            if (ocCableClass != null && ocCableClass.isInstance(te)) {
+                int mask = 0;
+                if (te.getWorldObj() != null) {
+                    for (int s = 0; s < 6; s++) {
+                        ForgeDirection d = ForgeDirection.getOrientation(s);
+                        TileEntity nb = te.getWorldObj().getTileEntity(te.xCoord + d.offsetX, te.yCoord + d.offsetY, te.zCoord + d.offsetZ);
+                        if (nb != null && nb.getClass().getName().startsWith("li.cil.oc.")) {
+                            mask |= (1 << s);
+                        }
+                    }
+                }
+                JsonObject obj = new JsonObject();
+                obj.addProperty("idx", localIdx);
+                obj.addProperty("type", "gt_pipe");
+                obj.addProperty("pipeKind", "oc_cable");
+                obj.addProperty("connMask", mask);
+                obj.addProperty("thickness", 0.32f);
+                return obj;
+            }
+
+            int dir = (ocRotatableClass != null && ocRotatableClass.isInstance(te) && ocRotFacing != null)
+                ? parseFacing(ocRotFacing.invoke(te))
+                : 3;
+
+            // OpenComputers Case (Tier 1..3 + Creative, running glow on front!)
+            if (ocCaseClass != null && ocCaseClass.isInstance(te)) {
+                int tier = ocCaseTier != null ? ((Number) ocCaseTier.invoke(te)).intValue() : 0;
+                boolean running = ocComputerClass != null && ocComputerClass.isInstance(te) && ocCompIsRunning != null
+                    && Boolean.TRUE.equals(ocCompIsRunning.invoke(te));
+                String tint = OC_TIER_HEX[Math.max(0, Math.min(3, tier))];
+                return buildFacingFaces(
+                    localIdx,
+                    dir,
+                    "i:opencomputers:casetop" + tint,
+                    "i:opencomputers:casetop" + tint,
+                    "i:opencomputers:" + (running ? "casesideon" : "caseside") + tint,
+                    "i:opencomputers:" + (running ? "casefronton!" : "casefront") + tint,
+                    "i:opencomputers:" + (running ? "casebackon" : "caseback") + tint
+                );
+            }
+
+            // OpenComputers Screen bezel (front bezel faces `dir`; live text canvas is overlaid by World3DEngine!)
+            if (ocScreenClass != null && ocScreenClass.isInstance(te)) {
+                int tier = ocScreenTier != null ? ((Number) ocScreenTier.invoke(te)).intValue() : 0;
+                String tint = OC_TIER_HEX[Math.max(0, Math.min(2, tier))];
+                return buildFacingFaces(
+                    localIdx,
+                    dir,
+                    "i:opencomputers:screen/b2" + tint,
+                    "i:opencomputers:screen/b2" + tint,
+                    "i:opencomputers:screen/b2" + tint,
+                    "i:opencomputers:screen/f" + tint,
+                    "i:opencomputers:screen/b" + tint
+                );
+            }
+
+            if ("Charger".equals(simple)) {
+                return buildFacingFaces(localIdx, dir, "i:opencomputers:generictop", "i:opencomputers:generictop", "i:opencomputers:chargerside", "i:opencomputers:chargerfront", null);
+            }
+            if ("DiskDrive".equals(simple)) {
+                return buildFacingFaces(localIdx, dir, "i:opencomputers:generictop", "i:opencomputers:generictop", "i:opencomputers:diskdriveside", "i:opencomputers:diskdrivefront", null);
+            }
+            if ("Rack".equals(simple)) {
+                return buildFacingFaces(localIdx, dir, "i:opencomputers:generictop", "i:opencomputers:generictop", "i:opencomputers:rackside", "i:opencomputers:rackfront", null);
+            }
+            if ("Raid".equals(simple)) {
+                return buildFacingFaces(localIdx, dir, "i:opencomputers:generictop", "i:opencomputers:generictop", "i:opencomputers:raidside", "i:opencomputers:raidfront", null);
+            }
+            if ("Adapter".equals(simple)) {
+                return buildFacingFaces(localIdx, dir, "i:opencomputers:adaptertop", "i:opencomputers:adaptertop", "i:opencomputers:adapterside", "i:opencomputers:adapterside", null);
+            }
+            if ("Assembler".equals(simple)) {
+                return buildFacingFaces(localIdx, dir, "i:opencomputers:assemblertop", "i:opencomputers:assemblertop", "i:opencomputers:assemblerside", "i:opencomputers:assemblerside", null);
+            }
+            if ("Capacitor".equals(simple) || "CarpetedCapacitor".equals(simple)) {
+                return buildFacingFaces(localIdx, dir, "i:opencomputers:capacitortop", "i:opencomputers:capacitortop", "i:opencomputers:capacitorside", "i:opencomputers:capacitorside", null);
+            }
+            if ("Transposer".equals(simple)) {
+                return buildFacingFaces(localIdx, dir, "i:opencomputers:transposertop", "i:opencomputers:transposertop", "i:opencomputers:transposerside", "i:opencomputers:transposerside", null);
+            }
+            if ("Geolyzer".equals(simple)) {
+                return buildFacingFaces(localIdx, dir, "i:opencomputers:geolyzertop", "i:opencomputers:geolyzertop", "i:opencomputers:geolyzerside", "i:opencomputers:geolyzerside", null);
+            }
+            if ("Switch".equals(simple) || "Relay".equals(simple) || "AccessPoint".equals(simple)) {
+                return buildFacingFaces(localIdx, dir, "i:opencomputers:switchtop", "i:opencomputers:switchtop", "i:opencomputers:switchside", "i:opencomputers:switchside", null);
+            }
+            if ("PowerConverter".equals(simple)) {
+                return buildFacingFaces(localIdx, dir, "i:opencomputers:generictop", "i:opencomputers:generictop", "i:opencomputers:powerconverterside", "i:opencomputers:powerconverterside", null);
+            }
+            if ("PowerDistributor".equals(simple)) {
+                return buildFacingFaces(localIdx, dir, "i:opencomputers:powerdistributortop", "i:opencomputers:powerdistributortop", "i:opencomputers:powerdistributorside", "i:opencomputers:powerdistributorside", null);
+            }
+            return null;
         } catch (Throwable ignored) {
             return null;
         }

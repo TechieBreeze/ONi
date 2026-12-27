@@ -996,6 +996,29 @@ export default function World3DPage() {
                   </div>
                 )}
 
+                {selectedMachine.ocScreen && (
+                  <div className="mt-4">
+                    <div className="flex justify-between text-xs mb-1.5">
+                      <span className="w3d-muted">OC 屏幕实时画面</span>
+                      <span className="font-mono text-[11px] w3d-muted">
+                        {selectedMachine.ocScreen.cols}×{selectedMachine.ocScreen.rows} · T{selectedMachine.ocScreen.tier + 1}
+                      </span>
+                    </div>
+                    <pre
+                      className="rounded-xl p-2.5 text-[10px] leading-tight font-mono overflow-x-auto max-h-56 overflow-y-auto"
+                      style={{
+                        background: "#070a0f",
+                        color: selectedMachine.ocScreen.tier === 0 ? "#33ff66" : "#e2e8f0",
+                        border: "1px solid rgba(148, 163, 184, 0.2)",
+                      }}
+                    >
+                      {selectedMachine.ocScreen.powered
+                        ? (selectedMachine.ocScreen.lines || []).join("\n")
+                        : "（屏幕已关机）"}
+                    </pre>
+                  </div>
+                )}
+
                 {selectedMachine.info && selectedMachine.info.length > 0 && (
                   <div className="mt-4">
                     <div className="text-xs font-semibold w3d-muted mb-1.5">实时诊断信息</div>

@@ -562,9 +562,9 @@ function buildVanillaBlockRules() {
   simple("activator_rail", "rail_activator", { cutout: true })
   simple("stone_pressure_plate", "stone")
   simple("wooden_pressure_plate", "planks_oak")
-  simple("chest", "planks_oak")
-  simple("trapped_chest", "planks_oak")
-  simple("ender_chest", "obsidian")
+  m["minecraft:chest"] = { top: "minecraft:chest_normal_top", bottom: "minecraft:chest_normal_top", side: "minecraft:chest_normal_side", front: "minecraft:chest_normal_front" }
+  m["minecraft:trapped_chest"] = { top: "minecraft:chest_trapped_top", bottom: "minecraft:chest_trapped_top", side: "minecraft:chest_trapped_side", front: "minecraft:chest_trapped_front" }
+  m["minecraft:ender_chest"] = { top: "minecraft:chest_ender_top", bottom: "minecraft:chest_ender_top", side: "minecraft:chest_ender_side", front: "minecraft:chest_ender_front" }
   simple("piston", "piston_side")
   simple("sticky_piston", "piston_top_sticky")
   m["minecraft:hopper"] = { top: "minecraft:hopper_top", bottom: "minecraft:hopper_outside", side: "minecraft:hopper_outside" }
@@ -1097,7 +1097,7 @@ function buildModdedBlockRules(texIndex, existingRules, extraBlockIds) {
     blocks["StorageDrawers:controller"] = { top: sdSide, bottom: sdSide, side: sdSide, front: sdCtrl }
   }
 
-  // --- Forestry (Trees, Leaves, Hives, Apiary, Alveary) ---
+  // --- Forestry (Trees, Leaves, Hives, Apiary, Alveary, Factory Machines) ---
   const forBark = pick(["forestry"], [/^wood\/bark\.larch$/i, /^wood\/bark\.pine$/i, /^wood\/bark\.oak$/i, /^wood\/bark\./i])
   const forHeart = pick(["forestry"], [/^wood\/heart\.larch$/i, /^wood\/heart\.pine$/i, /^wood\/heart\./i]) || forBark
   if (forBark) {
@@ -1114,10 +1114,22 @@ function buildModdedBlockRules(texIndex, existingRules, extraBlockIds) {
   const forAlvPlain = pick(["forestry"], [/^apiculture\/alveary\.plain$/i])
   const forAlvBot = pick(["forestry"], [/^apiculture\/alveary\.bottom$/i]) || forAlvPlain
   const forAlvEnt = pick(["forestry"], [/^apiculture\/alveary\.entrance$/i]) || forAlvPlain
+  const forAlvSwarm = pick(["forestry"], [/^apiculture\/alveary\.swarmer\.off$/i]) || forAlvPlain
+  const forAlvFan = pick(["forestry"], [/^apiculture\/alveary\.fan\.off$/i]) || forAlvPlain
+  const forAlvHeat = pick(["forestry"], [/^apiculture\/alveary\.heater\.off$/i]) || forAlvPlain
+  const forAlvValve = pick(["forestry"], [/^apiculture\/alveary\.valve$/i]) || forAlvPlain
+  const forAlvStab = pick(["forestry"], [/^apiculture\/alveary\.stabiliser$/i]) || forAlvPlain
+  const forAlvSieve = pick(["forestry"], [/^apiculture\/alveary\.sieve$/i]) || forAlvPlain
   if (forAlvPlain) {
     blocks["Forestry:alveary"] = { top: forAlvBot, bottom: forAlvBot, side: forAlvPlain }
     blocks["Forestry:alveary:0"] = { top: forAlvBot, bottom: forAlvBot, side: forAlvPlain }
     blocks["Forestry:alveary:1"] = { top: forAlvBot, bottom: forAlvBot, side: forAlvEnt }
+    blocks["Forestry:alveary:2"] = { top: forAlvBot, bottom: forAlvBot, side: forAlvSwarm }
+    blocks["Forestry:alveary:3"] = { top: forAlvBot, bottom: forAlvBot, side: forAlvFan }
+    blocks["Forestry:alveary:4"] = { top: forAlvBot, bottom: forAlvBot, side: forAlvHeat }
+    blocks["Forestry:alveary:5"] = { top: forAlvBot, bottom: forAlvBot, side: forAlvValve }
+    blocks["Forestry:alveary:6"] = { top: forAlvBot, bottom: forAlvBot, side: forAlvStab }
+    blocks["Forestry:alveary:7"] = { top: forAlvBot, bottom: forAlvBot, side: forAlvSieve }
     blocks["ExtraBees:alveary"] = { top: forAlvBot, bottom: forAlvBot, side: forAlvPlain }
   }
   const hiveSide = pick(["forestry"], [/^beehives\/beehive\.1\.side$/i])
@@ -1126,9 +1138,112 @@ function buildModdedBlockRules(texIndex, existingRules, extraBlockIds) {
     blocks["ExtraBees:hive"] = { top: hiveTop, bottom: hiveTop, side: hiveSide }
     blocks["Forestry:beehives"] = { top: hiveTop, bottom: hiveTop, side: hiveSide }
   }
-  const apiarySide = pick(["forestry"], [/^apiary\.2$/i, /^apiary\.0$/i])
-  const apiaryTop = pick(["forestry"], [/^apiary\.1$/i]) || apiarySide
-  if (apiarySide) blocks["Forestry:apiculture"] = { top: apiaryTop, bottom: apiaryTop, side: apiarySide }
+  const apiaryBot = pick(["forestry"], [/^apiary\.0$/i])
+  const apiaryTop = pick(["forestry"], [/^apiary\.1$/i]) || apiaryBot
+  const apiarySide = pick(["forestry"], [/^apiary\.2$/i, /^apiary\.4$/i]) || apiaryTop
+  const apiaryFront = pick(["forestry"], [/^apiary\.4$/i, /^apiary\.2$/i]) || apiarySide
+  if (apiarySide) {
+    blocks["Forestry:apiculture"] = { top: apiaryTop, bottom: apiaryBot || apiaryTop, side: apiarySide, front: apiaryFront }
+    blocks["Forestry:apiculture:0"] = { top: apiaryTop, bottom: apiaryBot || apiaryTop, side: apiarySide, front: apiaryFront }
+  }
+  const bhBot = pick(["forestry"], [/^beehouse\.0$/i])
+  const bhTop = pick(["forestry"], [/^beehouse\.1$/i]) || bhBot
+  const bhSide = pick(["forestry"], [/^beehouse\.2$/i, /^beehouse\.4$/i]) || bhTop
+  const bhFront = pick(["forestry"], [/^beehouse\.4$/i, /^beehouse\.2$/i]) || bhSide
+  if (bhSide) {
+    blocks["Forestry:apiculture:2"] = { top: bhTop, bottom: bhBot || bhTop, side: bhSide, front: bhFront }
+  }
+  // Forestry Factory TESR machines (Forestry:factory:0..7)
+  const forFactoryNames = ["bottler", "carpenter", "centrifuge", "fermenter", "moistener", "squeezer", "still", "rainmaker"]
+  for (let i = 0; i < forFactoryNames.length; i++) {
+    const nm = forFactoryNames[i]
+    const tBase = pick(["forestry"], [new RegExp(`^${nm}_base$`, "i"), new RegExp(`^${nm}\\.0$`, "i")])
+    const tSide = pick(["forestry"], [new RegExp(`^${nm}\\.0$`, "i"), new RegExp(`^${nm}_base$`, "i")]) || tBase
+    if (tBase) blocks[`Forestry:factory:${i}`] = { top: tBase, bottom: tBase, side: tSide, front: tSide }
+  }
+  if (blocks["Forestry:factory:1"]) blocks["Forestry:factory"] = blocks["Forestry:factory:1"]
+  // Forestry Factory Plain machines (Forestry:factory2:0=fabricator, 1=raintank, 2=worktable)
+  const fabBot = pick(["forestry"], [/^fabricator\.0$/i])
+  const fabTop = pick(["forestry"], [/^fabricator\.1$/i]) || fabBot
+  const fabSide = pick(["forestry"], [/^fabricator\.2$/i]) || fabTop
+  const fabFront = pick(["forestry"], [/^fabricator\.3$/i, /^fabricator\.4$/i]) || fabSide
+  if (fabSide) blocks["Forestry:factory2:0"] = { top: fabTop, bottom: fabBot || fabTop, side: fabSide, front: fabFront }
+  const rtTop = pick(["forestry"], [/^raintank\.0$/i])
+  const rtSide = pick(["forestry"], [/^raintank\.1$/i]) || rtTop
+  if (rtSide) blocks["Forestry:factory2:1"] = { top: rtTop, bottom: rtTop, side: rtSide }
+  const wtBot = pick(["forestry"], [/^worktable\.0$/i])
+  const wtTop = pick(["forestry"], [/^worktable\.1$/i]) || wtBot
+  const wtSide = pick(["forestry"], [/^worktable\.2$/i]) || wtTop
+  const wtFront = pick(["forestry"], [/^worktable\.3$/i, /^worktable\.4$/i]) || wtSide
+  if (wtSide) blocks["Forestry:factory2:2"] = { top: wtTop, bottom: wtBot || wtTop, side: wtSide, front: wtFront }
+  if (blocks["Forestry:factory2:0"]) blocks["Forestry:factory2"] = blocks["Forestry:factory2:0"]
+
+  // --- OpenComputers (Cases, Screens, Keyboards, Racks, Cables, Peripherals) ---
+  const ocPick = (name) => pick(["opencomputers"], [new RegExp(`^${name}$`, "i")])
+  const ocCaseTop = ocPick("casetop") || ocPick("generictop")
+  const ocCaseSide = ocPick("caseside") || ocPick("genericside")
+  const ocCaseFront = ocPick("casefront") || ocCaseSide
+  const ocTierTints = ["#cbd5e1", "#facc15", "#38bdf8", "#c084fc"]
+  const ocCaseBlocks = ["OpenComputers:case1", "OpenComputers:case2", "OpenComputers:case3", "OpenComputers:caseCreative"]
+  if (ocCaseSide) {
+    for (let i = 0; i < ocCaseBlocks.length; i++) {
+      blocks[ocCaseBlocks[i]] = {
+        top: ocCaseTop || ocCaseSide,
+        bottom: ocCaseTop || ocCaseSide,
+        side: ocCaseSide,
+        front: ocCaseFront,
+        tint: ocTierTints[i],
+      }
+    }
+  }
+  const ocScrFront = ocPick("screen/f") || ocCaseFront
+  const ocScrBack = ocPick("screen/b") || ocCaseSide
+  const ocScrSide = ocPick("screen/b2") || ocScrBack
+  const ocScreenBlocks = ["OpenComputers:screen1", "OpenComputers:screen2", "OpenComputers:screen3"]
+  if (ocScrFront) {
+    for (let i = 0; i < ocScreenBlocks.length; i++) {
+      blocks[ocScreenBlocks[i]] = {
+        top: ocScrSide,
+        bottom: ocScrSide,
+        side: ocScrSide,
+        front: ocScrFront,
+        tint: ocTierTints[i],
+      }
+    }
+  }
+  const ocKb = ocPick("keyboard") || ocCaseTop
+  if (ocKb) blocks["OpenComputers:keyboard"] = { all: ocKb }
+  const ocCable = ocPick("cablepart") || ocPick("cablecap")
+  if (ocCable) blocks["OpenComputers:cable"] = { all: ocCable }
+  const ocSimpleMap = [
+    ["OpenComputers:adapter", "adaptertop", "adapterside", "adapterside"],
+    ["OpenComputers:assembler", "assemblertop", "assemblerside", "assemblerside"],
+    ["OpenComputers:capacitor", "capacitortop", "capacitorside", "capacitorside"],
+    ["OpenComputers:charger", "generictop", "chargerside", "chargerfront"],
+    ["OpenComputers:disassembler", "disassemblertop", "disassemblerside", "disassemblerside"],
+    ["OpenComputers:diskDrive", "generictop", "diskdriveside", "diskdrivefront"],
+    ["OpenComputers:geolyzer", "geolyzertop", "geolyzerside", "geolyzerside"],
+    ["OpenComputers:hologram1", "hologramtop0", "hologramside", "hologramside"],
+    ["OpenComputers:hologram2", "hologramtop1", "hologramside", "hologramside"],
+    ["OpenComputers:microcontroller", "microcontrollertop", "microcontrollerside", "microcontrollerfront"],
+    ["OpenComputers:motionSensor", "motionsensortop", "motionsensorside", "motionsensorside"],
+    ["OpenComputers:netSplitter", "netsplittertop", "netsplitterside", "netsplitterside"],
+    ["OpenComputers:powerConverter", "generictop", "powerconverterside", "powerconverterside"],
+    ["OpenComputers:powerDistributor", "powerdistributortop", "powerdistributorside", "powerdistributorside"],
+    ["OpenComputers:printer", "printertop", "printerside", "printerside"],
+    ["OpenComputers:rack", "generictop", "rackside", "rackfront"],
+    ["OpenComputers:raid", "generictop", "raidside", "raidfront"],
+    ["OpenComputers:redstone", "redstonetop", "redstonesouth", "redstonenorth"],
+    ["OpenComputers:relay", "switchtop", "switchside", "switchside"],
+    ["OpenComputers:switch", "switchtop", "switchside", "switchside"],
+    ["OpenComputers:transposer", "transposertop", "transposerside", "transposerside"],
+  ]
+  for (const [bId, tTop, tSide, tFront] of ocSimpleMap) {
+    const s = ocPick(tSide) || ocCaseSide
+    const t = ocPick(tTop) || s
+    const f = ocPick(tFront) || s
+    if (s) blocks[bId] = { top: t, bottom: t, side: s, front: f }
+  }
 
   // --- Railcraft (EXACT EnumMachineAlpha & EnumMachineBeta with sliced horizontal tiles #0=top, #1=side!) ---
   const rcSlice = (baseKey, idx) => (texIndex.has(`${baseKey}#${idx}`) ? `${baseKey}#${idx}` : baseKey)
@@ -1391,7 +1506,7 @@ function parseArgs(argv) {
     out: path.resolve(process.cwd(), "backend/data/world"),
     snapshot: "",
     token: "",
-    maxTiles: 6500,
+    maxTiles: 7500,
     includeResourcePacks: false,
   }
   for (let i = 2; i < argv.length; i++) {
@@ -1463,6 +1578,60 @@ async function main() {
     }
 
     for (const entry of entries) {
+      // Also composite authentic 16x16 Vanilla Chest faces from 64x64 entity sheets (normal/trapped/ender)!
+      const cm = entry.name.match(/^assets\/minecraft\/textures\/entity\/chest\/(normal|trapped|ender)\.png$/i)
+      if (cm) {
+        try {
+          const rawPng = entry.readData()
+          const dec = rawPng ? decodePng(rawPng) : null
+          if (dec && dec.width >= 64 && dec.height >= 64) {
+            const kind = cm[1].toLowerCase()
+            const scale = dec.width / 64
+            const sample = (sx, sy) => {
+              const px = Math.max(0, Math.min(dec.width - 1, Math.floor(sx * scale)))
+              const py = Math.max(0, Math.min(dec.height - 1, Math.floor(sy * scale)))
+              const o = (py * dec.width + px) * 4
+              return [dec.rgba[o], dec.rgba[o + 1], dec.rgba[o + 2], dec.rgba[o + 3]]
+            }
+            const makeFace = (fn) => {
+              const out = new Uint8Array(TILE_SIZE * TILE_SIZE * 4)
+              for (let y = 0; y < 16; y++) {
+                for (let x = 0; x < 16; x++) {
+                  const [r, g, b, a] = fn(x, y)
+                  const o = (y * 16 + x) * 4
+                  out[o] = r; out[o + 1] = g; out[o + 2] = b; out[o + 3] = a
+                }
+              }
+              return out
+            }
+            // Top lid (14x14 at 14,0)
+            const topRgba = makeFace((x, y) => sample(14 + Math.min(13, Math.floor((x * 14) / 16)), Math.min(13, Math.floor((y * 14) / 16))))
+            // Side (lid 14x5 at 0,14 + base 14x10 at 0,33)
+            const sideRgba = makeFace((x, y) => {
+              const u = Math.min(13, Math.floor((x * 14) / 16))
+              if (y < 5) return sample(u, 14 + y)
+              if (y === 5) return sample(u, 18) // dark lid seam
+              return sample(u, 33 + Math.min(9, Math.floor(((y - 6) * 10) / 10)))
+            })
+            // Front (lid 14x5 at 14,14 + base 14x10 at 14,33 + center metal latch from 1,1)
+            const frontRgba = makeFace((x, y) => {
+              if (x >= 7 && x <= 8 && y >= 4 && y <= 7) {
+                return sample(1 + (x - 7), 1 + (y - 4))
+              }
+              const u = Math.min(13, Math.floor((x * 14) / 16))
+              if (y < 5) return sample(14 + u, 14 + y)
+              if (y === 5) return sample(14 + u, 18)
+              return sample(14 + u, 33 + Math.min(9, Math.floor(((y - 6) * 10) / 10)))
+            })
+            texIndex.set(`minecraft:chest_${kind}_top`, { rgba16: topRgba, ...analyzeTileAlpha(topRgba) })
+            texIndex.set(`minecraft:chest_${kind}_side`, { rgba16: sideRgba, ...analyzeTileAlpha(sideRgba) })
+            texIndex.set(`minecraft:chest_${kind}_front`, { rgba16: frontRgba, ...analyzeTileAlpha(frontRgba) })
+            parsedPngs += 3
+          }
+        } catch {}
+        continue
+      }
+
       const m = entry.name.match(/^assets\/([^/]+)\/textures\/blocks\/(.+)\.png$/i)
       if (!m) continue
       const domain = m[1].toLowerCase()
@@ -1562,20 +1731,26 @@ async function main() {
     validBlocks[blockId] = cleaned
   }
 
-  // Always pack ALL GT5u / GTNH addon iconset + basicmachines overlays + Forestry wood/leaves + CropsNH crops + IronChest + Natura crops + OpenBlocks + MetalBarrels!
+  // Always pack ALL GT5u / GTNH addon iconset + basicmachines overlays + Forestry + OpenComputers + EnderIO conduits + LogisticsPipes + CropsNH + IronChest + Vanilla Chests!
   for (const k of texIndex.keys()) {
     const mustKeep =
       (k.includes(":iconsets/") && !k.includes("_glow")) ||
       (k.startsWith("gregtech:basicmachines/") && !k.includes("_glow")) ||
+      k.startsWith("gregtech:materialicons/none/") ||
+      k.startsWith("minecraft:chest_") ||
       k.startsWith("forestry:wood/") ||
       k.startsWith("forestry:leaves/") ||
+      k.startsWith("forestry:apiculture/") ||
+      /^forestry:(apiary|beehouse|carpenter|centrifuge|squeezer|fermenter|still|bottler|moistener|fabricator|raintank|worktable|analyzer)/.test(k) ||
+      k.startsWith("opencomputers:") ||
+      (k.startsWith("enderio:") && k.includes("conduit")) ||
+      k.startsWith("logisticspipes:pipes/") ||
       k.startsWith("cropsnh:") ||
       k.startsWith("ironchest:") ||
       k.startsWith("openblocks:") ||
       k.startsWith("buildcraftfactory:") ||
       k.startsWith("metalbarrels:") ||
       k.startsWith("etfuturum:metalbarrels/") ||
-      k === "gregtech:materialicons/none/framegt" ||
       /^natura:(barley|cotton)_\d+$/.test(k)
     if (mustKeep && usedTileKeys.size < args.maxTiles) {
       usedTileKeys.add(k)
@@ -1613,9 +1788,9 @@ async function main() {
   const PRIORITY_DOMAINS = [
     "minecraft", "galacticraftmoon", "galacticraftcore", "galacticraftmars", "galacticraftplanets",
     "gregtech", "etfuturum", "appliedenergistics2", "ae2fc", "chisel",
-    "cropsnh", "ironchest", "logisticspipes",
+    "opencomputers", "forestry", "cropsnh", "ironchest", "logisticspipes",
     "buildcraftenergy", "thaumcraft", "natura", "extrautils", "tinker",
-    "storagedrawers", "forestry", "railcraft", "biomesoplenty", "enderio", "ic2", "harvestcraft",
+    "storagedrawers", "railcraft", "biomesoplenty", "enderio", "ic2", "harvestcraft",
   ]
   const sortedExtraKeys = [...texIndex.keys()].sort((a, b) => {
     const da = a.slice(0, a.indexOf(":"))

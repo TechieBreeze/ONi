@@ -12,6 +12,27 @@ export interface WorldConduitStrand {
     extMask: number
 }
 
+export interface WorldOcScreen {
+    /** Multi-block screen size in blocks */
+    widthBlocks: number
+    heightBlocks: number
+    /** OC screen tier: 0=T1, 1=T2, 2=T3 */
+    tier: number
+    /** ForgeDirection yaw: 2=N(-Z), 3=S(+Z), 4=W(-X), 5=E(+X) */
+    yaw: number
+    /** ForgeDirection pitch: 0=DOWN(-Y), 1=UP(+Y), 2=NORTH (vertical wall) */
+    pitch: number
+    /** Whether the screen is currently powered on */
+    powered: boolean
+    /** Text buffer columns & rows */
+    cols: number
+    rows: number
+    /** One string per row (length = rows) */
+    lines: string[]
+    /** Optional per-row RLE color spans: [count, fgRgbInt, bgRgbInt, ...] */
+    colors?: number[][]
+}
+
 export interface WorldTileVisual {
     /** Local subchunk voxel index: y*256 + z*16 + x (0..4095) */
     idx: number
@@ -22,8 +43,8 @@ export interface WorldTileVisual {
     cross?: boolean
     /** True when te_faces should render as an inset 3D chest box with front latch (e.g. IronChest) */
     chest?: boolean
-    /** Optional GT/Logistics pipe sub-kind for authentic collars and open ends */
-    pipeKind?: "item" | "fluid" | "cable" | "logistics"
+    /** Optional GT/Logistics/OC pipe sub-kind for authentic collars, glass frames, and open ends */
+    pipeKind?: "item" | "fluid" | "cable" | "logistics" | "oc_cable"
     /** GT tier: -2=Steel, -1=Bronze, 0=ULV, 1=LV, 2=MV, 3=HV, 4=EV, 5=IV, 6=LuV, 7=ZPM, 8=UV */
     tier?: number
     /** ForgeDirection ordinal: 0=-Y, 1=+Y, 2=-Z(N), 3=+Z(S), 4=-X(W), 5=+X(E) */
@@ -94,6 +115,8 @@ export interface WorldMachine {
     maxEU?: string
     maintenanceProblems?: number
     info?: string[]
+    /** Live OpenComputers multi-block screen buffer (only on origin Screen TE) */
+    ocScreen?: WorldOcScreen
     updatedAt: number
 }
 

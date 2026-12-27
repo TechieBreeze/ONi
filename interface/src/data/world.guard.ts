@@ -2,7 +2,7 @@
  * Generated type guards for "world.ts".
  * WARNING: Do not manually change this file.
  */
-import { WorldDimensionMeta, WorldConduitStrand, WorldTileVisual, WorldSubChunk, WorldWarp, WorldMachine, WorldPlayer, WorldSnapshot, WorldDelta } from "./world";
+import { WorldDimensionMeta, WorldConduitStrand, WorldOcScreen, WorldTileVisual, WorldSubChunk, WorldWarp, WorldMachine, WorldPlayer, WorldSnapshot, WorldDelta } from "./world";
 
 export function isWorldDimensionMeta(obj: unknown): obj is WorldDimensionMeta {
     const typedObj = obj as WorldDimensionMeta
@@ -24,6 +24,35 @@ export function isWorldConduitStrand(obj: unknown): obj is WorldConduitStrand {
         typeof typedObj["kind"] === "string" &&
         typeof typedObj["conduitMask"] === "number" &&
         typeof typedObj["extMask"] === "number"
+    )
+}
+
+export function isWorldOcScreen(obj: unknown): obj is WorldOcScreen {
+    const typedObj = obj as WorldOcScreen
+    return (
+        (typedObj !== null &&
+            typeof typedObj === "object" ||
+            typeof typedObj === "function") &&
+        typeof typedObj["widthBlocks"] === "number" &&
+        typeof typedObj["heightBlocks"] === "number" &&
+        typeof typedObj["tier"] === "number" &&
+        typeof typedObj["yaw"] === "number" &&
+        typeof typedObj["pitch"] === "number" &&
+        typeof typedObj["powered"] === "boolean" &&
+        typeof typedObj["cols"] === "number" &&
+        typeof typedObj["rows"] === "number" &&
+        Array.isArray(typedObj["lines"]) &&
+        typedObj["lines"].every((e: any) =>
+            typeof e === "string"
+        ) &&
+        (typeof typedObj["colors"] === "undefined" ||
+            Array.isArray(typedObj["colors"]) &&
+            typedObj["colors"].every((e: any) =>
+                Array.isArray(e) &&
+                e.every((e: any) =>
+                    typeof e === "number"
+                )
+            ))
     )
 }
 
@@ -52,7 +81,8 @@ export function isWorldTileVisual(obj: unknown): obj is WorldTileVisual {
             typedObj["pipeKind"] === "item" ||
             typedObj["pipeKind"] === "fluid" ||
             typedObj["pipeKind"] === "cable" ||
-            typedObj["pipeKind"] === "logistics") &&
+            typedObj["pipeKind"] === "logistics" ||
+            typedObj["pipeKind"] === "oc_cable") &&
         (typeof typedObj["tier"] === "undefined" ||
             typeof typedObj["tier"] === "number") &&
         (typeof typedObj["facing"] === "undefined" ||
@@ -168,6 +198,8 @@ export function isWorldMachine(obj: unknown): obj is WorldMachine {
             typedObj["info"].every((e: any) =>
                 typeof e === "string"
             )) &&
+        (typeof typedObj["ocScreen"] === "undefined" ||
+            isWorldOcScreen(typedObj["ocScreen"]) as boolean) &&
         typeof typedObj["updatedAt"] === "number"
     )
 }

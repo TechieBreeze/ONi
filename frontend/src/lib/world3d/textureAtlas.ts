@@ -224,12 +224,13 @@ export function classifyBlockShape(blockId: string): { shape: BlockShape; meta: 
     return { shape: "vine", meta }
   }
 
-  // 7. Thin floor layers (snow_layer, carpet, rails, pressure plates, waterlily, trapdoor)
+  // 7. Thin floor layers (snow_layer, carpet, rails, pressure plates, waterlily, trapdoor, OC keyboard)
   if (
     lower === "minecraft:snow_layer" ||
     lower === "minecraft:carpet" ||
     lower === "minecraft:waterlily" ||
     lower === "minecraft:trapdoor" ||
+    lower === "opencomputers:keyboard" ||
     lower.includes("pressure_plate") ||
     lower.includes("_rail") ||
     lower === "minecraft:rail" ||
@@ -721,7 +722,84 @@ export class TextureAtlasManager {
   }
 
   /**
-   * Returns a metallic shaded UV (for GT pipes/cables/frames and EnderIO conduit strands).
+   * Returns real GT5u pipe/wire/cable or LogisticsPipes/OC Cable side texture UV!
+   */
+  public getGtPipeSideUv(hex?: string, pipeKind?: string, insulated = false): FaceUV {
+    if (pipeKind === "logistics") {
+      const lpCoord = this.remoteTileCoords.get("logisticspipes:pipes/glass_texture_center")
+      if (lpCoord) return this.rectToUv(lpCoord[0], lpCoord[1], [1, 1, 1])
+    }
+    if (pipeKind === "oc_cable") {
+      const ocCoord = this.remoteTileCoords.get("opencomputers:cablepart") || this.remoteTileCoords.get("opencomputers:cablecap")
+      if (ocCoord) return this.rectToUv(ocCoord[0], ocCoord[1], [1, 1, 1])
+    }
+    if (insulated) {
+      const insCoord = this.remoteTileCoords.get("gregtech:iconsets/insulation_full")
+      if (insCoord) return this.rectToUv(insCoord[0], insCoord[1], [1, 1, 1])
+      return this.procUv("pipe_metal", parseHexTint("#2b2f38"))
+    }
+    const tint = parseHexTint(hex || "#b4bcc8")
+    if (pipeKind === "cable") {
+      const wireCoord = this.remoteTileCoords.get("gregtech:materialicons/none/wire")
+      if (wireCoord) return this.rectToUv(wireCoord[0], wireCoord[1], tint)
+    }
+    const pipeCoord = this.remoteTileCoords.get("gregtech:materialicons/none/pipeside")
+    if (pipeCoord) return this.rectToUv(pipeCoord[0], pipeCoord[1], tint)
+    return this.procUv("pipe_metal", tint)
+  }
+
+  /**
+   * Returns real GT5u hollow pipe opening UV (tiny/small/medium/large/huge) tinted by material hex.
+   */
+  public getGtPipeOpenUv(hex?: string, thickness = 0.5): FaceUV {
+    const tint = parseHexTint(hex || "#b4bcc8")
+    const sizeKey =
+      thickness <= 0.28
+        ? "gregtech:materialicons/none/pipetiny"
+        : thickness <= 0.42
+        ? "gregtech:materialicons/none/pipesmall"
+        : thickness <= 0.58
+        ? "gregtech:materialicons/none/pipemedium"
+        : thickness <= 0.74
+        ? "gregtech:materialicons/none/pipelarge"
+        : "gregtech:materialicons/none/pipehuge"
+    const coord = this.remoteTileCoords.get(sizeKey) || this.remoteTileCoords.get("gregtech:materialicons/none/pipemedium")
+    if (coord) return this.rectToUv(coord[0], coord[1], tint)
+    return this.procUv("pipe_open", tint)
+  }
+
+  /**
+   * Returns real EnderIO conduit strand / external connector texture UV from EnderIO's jar!
+   */
+  public getEioConduitUv(kind: string): FaceUV {
+    const candidates: Record<string, string[]> = {
+      power: ["enderio:powerconduit", "enderio:powerconduitcore", "enderio:conduitconnector"],
+      item: ["enderio:itemconduit", "enderio:itemconduitcore", "enderio:conduitconnector"],
+      fluid: ["enderio:liquidconduit", "enderio:liquidconduitadvanced", "enderio:liquidconduitcore"],
+      redstone: ["enderio:redstoneconduit", "enderio:conduitconnector"],
+      me: ["enderio:meconduit", "enderio:meconduitcore", "enderio:conduitconnector"],
+      gas: ["enderio:gasconduit", "enderio:gasconduitcore", "enderio:conduitconnector"],
+      connector: ["enderio:conduitconnectorexternal", "enderio:conduitconnector"],
+    }
+    const fallbackTint: Record<string, string> = {
+      power: "#b47b34",
+      item: "#4b6b52",
+      fluid: "#4b7b8f",
+      redstone: "#8f3b3b",
+      me: "#6f528f",
+      gas: "#8f854b",
+      connector: "#3f4654",
+    }
+    const list = candidates[kind] || candidates.item
+    for (const k of list) {
+      const coord = this.remoteTileCoords.get(k)
+      if (coord) return this.rectToUv(coord[0], coord[1], [1, 1, 1])
+    }
+    return this.procUv("pipe_metal", parseHexTint(fallbackTint[kind] || "#64748b"))
+  }
+
+  /**
+   * Returns a metallic shaded UV (fallback for stakes/latches).
    */
   public getTintedMetalUv(hex?: string): FaceUV {
     const tint = parseHexTint(hex)
@@ -729,7 +807,7 @@ export class TextureAtlasManager {
   }
 
   /**
-   * Returns a hollow dark-interior pipe opening UV with metallic rim (for open GT item/fluid pipe ends).
+   * Returns a hollow dark-interior pipe opening UV with metallic rim (fallback).
    */
   public getTintedPipeOpenUv(hex?: string): FaceUV {
     const tint = parseHexTint(hex)

@@ -73,15 +73,6 @@ const FORGE_DIR_TO_FACE = [1, 0, 5, 4, 3, 2]
 
 const AO_CURVE = [0.52, 0.72, 0.87, 1.0]
 
-const EIO_CONDUIT_COLORS: Record<string, string> = {
-  power: "#f59e0b",    // Amber/Gold Energy Conduit
-  item: "#22c55e",     // Green Item Conduit
-  fluid: "#38bdf8",    // Cyan Pressurized Fluid Conduit
-  redstone: "#ef4444", // Red Insulated Redstone Conduit
-  me: "#a855f7",       // Purple AE2 ME Conduit
-  gas: "#eab308",      // Yellow Gas Conduit
-}
-
 export function decodeSubChunkRle(rle: number[]): Uint16Array {
   const out = new Uint16Array(4096)
   let offset = 0
@@ -175,7 +166,8 @@ function emitSubBoxFaces(
   z0: number,
   x1: number,
   y1: number,
-  z1: number
+  z1: number,
+  fullUv = false
 ) {
   const dx = x1 - x0
   const dy = y1 - y0
@@ -190,21 +182,23 @@ function emitSubBoxFaces(
     const du = uv.u1 - uv.u0
     const dv = uv.v1 - uv.v0
     let su0 = uv.u0, su1 = uv.u1, sv0 = uv.v0, sv1 = uv.v1
-    if (f === 0 || f === 1) {
-      su0 = uv.u0 + du * x0
-      su1 = uv.u0 + du * x1
-      sv0 = uv.v0 + dv * z0
-      sv1 = uv.v0 + dv * z1
-    } else if (f === 2 || f === 3) {
-      su0 = uv.u0 + du * z0
-      su1 = uv.u0 + du * z1
-      sv0 = uv.v0 + dv * y0
-      sv1 = uv.v0 + dv * y1
-    } else {
-      su0 = uv.u0 + du * x0
-      su1 = uv.u0 + du * x1
-      sv0 = uv.v0 + dv * y0
-      sv1 = uv.v0 + dv * y1
+    if (!fullUv) {
+      if (f === 0 || f === 1) {
+        su0 = uv.u0 + du * x0
+        su1 = uv.u0 + du * x1
+        sv0 = uv.v0 + dv * z0
+        sv1 = uv.v0 + dv * z1
+      } else if (f === 2 || f === 3) {
+        su0 = uv.u0 + du * z0
+        su1 = uv.u0 + du * z1
+        sv0 = uv.v0 + dv * y0
+        sv1 = uv.v0 + dv * y1
+      } else {
+        su0 = uv.u0 + du * x0
+        su1 = uv.u0 + du * x1
+        sv0 = uv.v0 + dv * y0
+        sv1 = uv.v0 + dv * y1
+      }
     }
 
     const cornerUvs: [number, number][] = [
@@ -241,9 +235,10 @@ function emitUniformBox(
   z0: number,
   x1: number,
   y1: number,
-  z1: number
+  z1: number,
+  fullUv = false
 ) {
-  emitSubBoxFaces(buf, [uv, uv, uv, uv, uv, uv], emissive, wx, wy, wz, x0, y0, z0, x1, y1, z1)
+  emitSubBoxFaces(buf, [uv, uv, uv, uv, uv, uv], emissive, wx, wy, wz, x0, y0, z0, x1, y1, z1, fullUv)
 }
 
 function topRotStepsForFacing(facing?: number): number {
@@ -325,9 +320,9 @@ function emitPipeByMask(
       connMask === 0 || connMask === 4 ? openUv : uv,  // +Z open if standalone or connected only to -Z
       connMask === 0 || connMask === 8 ? openUv : uv,  // -Z open if standalone or connected only to +Z
     ]
-    emitSubBoxFaces(buf, coreFaces, false, wx, wy, wz, lo, lo, lo, hi, hi, hi)
+    emitSubBoxFaces(buf, coreFaces, false, wx, wy, wz, lo, lo, lo, hi, hi, hi, true)
   } else {
-    emitUniformBox(buf, uv, false, wx, wy, wz, lo, lo, lo, hi, hi, hi)
+    emitUniformBox(buf, uv, false, wx, wy, wz, lo, lo, lo, hi, hi, hi, true)
   }
 
   const cLo = Math.max(0.02, lo - 0.025)
@@ -335,33 +330,33 @@ function emitPipeByMask(
   const cT = 0.045
 
   if ((connMask & 1) !== 0) {
-    emitUniformBox(buf, uv, false, wx, wy, wz, lo, 0, lo, hi, lo, hi)
-    if (withCollars) emitUniformBox(buf, uv, false, wx, wy, wz, cLo, 0, cLo, cHi, cT, cHi)
+    emitUniformBox(buf, uv, false, wx, wy, wz, lo, 0, lo, hi, lo, hi, true)
+    if (withCollars) emitUniformBox(buf, uv, false, wx, wy, wz, cLo, 0, cLo, cHi, cT, cHi, true)
   }
   if ((connMask & 2) !== 0) {
-    emitUniformBox(buf, uv, false, wx, wy, wz, lo, hi, lo, hi, 1, hi)
-    if (withCollars) emitUniformBox(buf, uv, false, wx, wy, wz, cLo, 1 - cT, cLo, cHi, 1, cHi)
+    emitUniformBox(buf, uv, false, wx, wy, wz, lo, hi, lo, hi, 1, hi, true)
+    if (withCollars) emitUniformBox(buf, uv, false, wx, wy, wz, cLo, 1 - cT, cLo, cHi, 1, cHi, true)
   }
   if ((connMask & 4) !== 0) {
-    emitUniformBox(buf, uv, false, wx, wy, wz, lo, lo, 0, hi, hi, lo)
-    if (withCollars) emitUniformBox(buf, uv, false, wx, wy, wz, cLo, cLo, 0, cHi, cHi, cT)
+    emitUniformBox(buf, uv, false, wx, wy, wz, lo, lo, 0, hi, hi, lo, true)
+    if (withCollars) emitUniformBox(buf, uv, false, wx, wy, wz, cLo, cLo, 0, cHi, cHi, cT, true)
   }
   if ((connMask & 8) !== 0) {
-    emitUniformBox(buf, uv, false, wx, wy, wz, lo, lo, hi, hi, hi, 1)
-    if (withCollars) emitUniformBox(buf, uv, false, wx, wy, wz, cLo, cLo, 1 - cT, cHi, cHi, 1)
+    emitUniformBox(buf, uv, false, wx, wy, wz, lo, lo, hi, hi, hi, 1, true)
+    if (withCollars) emitUniformBox(buf, uv, false, wx, wy, wz, cLo, cLo, 1 - cT, cHi, cHi, 1, true)
   }
   if ((connMask & 16) !== 0) {
-    emitUniformBox(buf, uv, false, wx, wy, wz, 0, lo, lo, lo, hi, hi)
-    if (withCollars) emitUniformBox(buf, uv, false, wx, wy, wz, 0, cLo, cLo, cT, cHi, cHi)
+    emitUniformBox(buf, uv, false, wx, wy, wz, 0, lo, lo, lo, hi, hi, true)
+    if (withCollars) emitUniformBox(buf, uv, false, wx, wy, wz, 0, cLo, cLo, cT, cHi, cHi, true)
   }
   if ((connMask & 32) !== 0) {
-    emitUniformBox(buf, uv, false, wx, wy, wz, hi, lo, lo, 1, hi, hi)
-    if (withCollars) emitUniformBox(buf, uv, false, wx, wy, wz, 1 - cT, cLo, cLo, 1, cHi, cHi)
+    emitUniformBox(buf, uv, false, wx, wy, wz, hi, lo, lo, 1, hi, hi, true)
+    if (withCollars) emitUniformBox(buf, uv, false, wx, wy, wz, 1 - cT, cLo, cLo, 1, cHi, cHi, true)
   }
 }
 
 /**
- * Emits a real 3D directional chest (inset box + optional lid seam + protruding metal front latch).
+ * Emits a real 3D directional chest (full-UV inset 14x14x14 box + subtle protruding front latch).
  * facing: ForgeDirection 2=North(-Z), 3=South(+Z), 4=West(-X), 5=East(+X)
  */
 function emitChest3D(
@@ -372,19 +367,16 @@ function emitChest3D(
   wy: number,
   wz: number,
   facing: number,
-  drawSeam = true
+  _drawSeam = false
 ) {
-  emitSubBoxFaces(buf, faces, false, wx, wy, wz, 0.0625, 0, 0.0625, 0.9375, 0.875, 0.9375)
+  // fullUv = true prevents cropping off the chest's real 1px border, lid rim, and keyhole!
+  emitSubBoxFaces(buf, faces, false, wx, wy, wz, 0.0625, 0, 0.0625, 0.9375, 0.875, 0.9375, true)
   const dir = facing >= 2 && facing <= 5 ? facing : 3
-  if (drawSeam) {
-    const trimUv = atlas.getTintedMetalUv("#475569")
-    emitUniformBox(buf, trimUv, false, wx, wy, wz, 0.056, 0.56, 0.056, 0.944, 0.60, 0.944)
-  }
-  const latchUv = atlas.getTintedMetalUv("#e2e8f0")
-  if (dir === 2) emitUniformBox(buf, latchUv, false, wx, wy, wz, 0.4375, 0.4375, 0.0, 0.5625, 0.6875, 0.0625)
-  else if (dir === 3) emitUniformBox(buf, latchUv, false, wx, wy, wz, 0.4375, 0.4375, 0.9375, 0.5625, 0.6875, 1.0)
-  else if (dir === 4) emitUniformBox(buf, latchUv, false, wx, wy, wz, 0.0, 0.4375, 0.4375, 0.0625, 0.6875, 0.5625)
-  else emitUniformBox(buf, latchUv, false, wx, wy, wz, 0.9375, 0.4375, 0.4375, 1.0, 0.6875, 0.5625)
+  const latchUv = atlas.getTintedMetalUv("#d6d3d1")
+  if (dir === 2) emitUniformBox(buf, latchUv, false, wx, wy, wz, 0.4375, 0.4375, 0.015, 0.5625, 0.6875, 0.0625, true)
+  else if (dir === 3) emitUniformBox(buf, latchUv, false, wx, wy, wz, 0.4375, 0.4375, 0.9375, 0.5625, 0.6875, 0.985, true)
+  else if (dir === 4) emitUniformBox(buf, latchUv, false, wx, wy, wz, 0.015, 0.4375, 0.4375, 0.0625, 0.6875, 0.5625, true)
+  else emitUniformBox(buf, latchUv, false, wx, wy, wz, 0.9375, 0.4375, 0.4375, 0.985, 0.6875, 0.5625, true)
 }
 
 /**
@@ -412,7 +404,7 @@ function emitHopper3D(
 }
 
 /**
- * Emits a real EnderIO Conduit Bundle with multi-strand colored conduits and dark-iron external connector plates!
+ * Emits a real EnderIO Conduit Bundle using authentic EnderIO conduit & steel connector textures!
  */
 function emitEnderIoBundle(
   buf: MeshBuffers,
@@ -422,7 +414,7 @@ function emitEnderIoBundle(
   wz: number,
   conduits: worldModel.WorldConduitStrand[]
 ) {
-  const plateUv = atlas.getTintedMetalUv("#334155")
+  const plateUv = atlas.getEioConduitUv("connector")
   const list = conduits.length > 0 ? conduits : [{ kind: "item", conduitMask: 0, extMask: 0 }]
 
   // Offsets so multiple conduits inside one bundle sit cleanly side-by-side
@@ -430,42 +422,41 @@ function emitEnderIoBundle(
     list.length === 1
       ? [[0, 0]]
       : list.length === 2
-      ? [[-0.09, 0], [0.09, 0]]
-      : [[-0.09, -0.09], [0.09, -0.09], [-0.09, 0.09], [0.09, 0.09], [0, 0]]
+      ? [[-0.085, 0], [0.085, 0]]
+      : [[-0.085, -0.085], [0.085, -0.085], [-0.085, 0.085], [0.085, 0.085], [0, 0]]
 
   let allExtMask = 0
-  const half = list.length > 1 ? 0.075 : 0.11
+  const half = list.length > 1 ? 0.072 : 0.105
 
   for (let i = 0; i < list.length; i++) {
     const st = list[i]
-    const hex = EIO_CONDUIT_COLORS[st.kind] || "#94a3b8"
-    const uv = atlas.getTintedMetalUv(hex)
+    const uv = atlas.getEioConduitUv(st.kind)
     const [ox, oz] = offsets[i % offsets.length]
     const cx = 0.5 + ox
-    const cy = 0.5 + (list.length > 2 ? (i % 2 === 0 ? -0.05 : 0.05) : 0)
+    const cy = 0.5 + (list.length > 2 ? (i % 2 === 0 ? -0.045 : 0.045) : 0)
     const cz = 0.5 + oz
     const mask = (st.conduitMask | st.extMask) & 0x3f
     allExtMask |= st.extMask & 0x3f
 
-    emitUniformBox(buf, uv, false, wx, wy, wz, cx - half, cy - half, cz - half, cx + half, cy + half, cz + half)
-    if ((mask & 1) !== 0) emitUniformBox(buf, uv, false, wx, wy, wz, cx - half, 0, cz - half, cx + half, cy - half, cz + half)
-    if ((mask & 2) !== 0) emitUniformBox(buf, uv, false, wx, wy, wz, cx - half, cy + half, cz - half, cx + half, 1, cz + half)
-    if ((mask & 4) !== 0) emitUniformBox(buf, uv, false, wx, wy, wz, cx - half, cy - half, 0, cx + half, cy + half, cz - half)
-    if ((mask & 8) !== 0) emitUniformBox(buf, uv, false, wx, wy, wz, cx - half, cy - half, cz + half, cx + half, cy + half, 1)
-    if ((mask & 16) !== 0) emitUniformBox(buf, uv, false, wx, wy, wz, 0, cy - half, cz - half, cx - half, cy + half, cz + half)
-    if ((mask & 32) !== 0) emitUniformBox(buf, uv, false, wx, wy, wz, cx + half, cy - half, cz - half, 1, cy + half, cz + half)
+    emitUniformBox(buf, uv, false, wx, wy, wz, cx - half, cy - half, cz - half, cx + half, cy + half, cz + half, true)
+    if ((mask & 1) !== 0) emitUniformBox(buf, uv, false, wx, wy, wz, cx - half, 0, cz - half, cx + half, cy - half, cz + half, true)
+    if ((mask & 2) !== 0) emitUniformBox(buf, uv, false, wx, wy, wz, cx - half, cy + half, cz - half, cx + half, 1, cz + half, true)
+    if ((mask & 4) !== 0) emitUniformBox(buf, uv, false, wx, wy, wz, cx - half, cy - half, 0, cx + half, cy + half, cz - half, true)
+    if ((mask & 8) !== 0) emitUniformBox(buf, uv, false, wx, wy, wz, cx - half, cy - half, cz + half, cx + half, cy + half, 1, true)
+    if ((mask & 16) !== 0) emitUniformBox(buf, uv, false, wx, wy, wz, 0, cy - half, cz - half, cx - half, cy + half, cz + half, true)
+    if ((mask & 32) !== 0) emitUniformBox(buf, uv, false, wx, wy, wz, cx + half, cy - half, cz - half, 1, cy + half, cz + half, true)
   }
 
   // Render EnderIO signature dark-iron square connector plates on external connection faces
   const pLo = 0.22
   const pHi = 0.78
   const pT = 0.075
-  if ((allExtMask & 1) !== 0) emitUniformBox(buf, plateUv, false, wx, wy, wz, pLo, 0, pLo, pHi, pT, pHi)
-  if ((allExtMask & 2) !== 0) emitUniformBox(buf, plateUv, false, wx, wy, wz, pLo, 1 - pT, pLo, pHi, 1, pHi)
-  if ((allExtMask & 4) !== 0) emitUniformBox(buf, plateUv, false, wx, wy, wz, pLo, pLo, 0, pHi, pHi, pT)
-  if ((allExtMask & 8) !== 0) emitUniformBox(buf, plateUv, false, wx, wy, wz, pLo, pLo, 1 - pT, pHi, pHi, 1)
-  if ((allExtMask & 16) !== 0) emitUniformBox(buf, plateUv, false, wx, wy, wz, 0, pLo, pLo, pT, pHi, pHi)
-  if ((allExtMask & 32) !== 0) emitUniformBox(buf, plateUv, false, wx, wy, wz, 1 - pT, pLo, pLo, 1, pHi, pHi)
+  if ((allExtMask & 1) !== 0) emitUniformBox(buf, plateUv, false, wx, wy, wz, pLo, 0, pLo, pHi, pT, pHi, true)
+  if ((allExtMask & 2) !== 0) emitUniformBox(buf, plateUv, false, wx, wy, wz, pLo, 1 - pT, pLo, pHi, 1, pHi, true)
+  if ((allExtMask & 4) !== 0) emitUniformBox(buf, plateUv, false, wx, wy, wz, pLo, pLo, 0, pHi, pHi, pT, true)
+  if ((allExtMask & 8) !== 0) emitUniformBox(buf, plateUv, false, wx, wy, wz, pLo, pLo, 1 - pT, pHi, pHi, 1, true)
+  if ((allExtMask & 16) !== 0) emitUniformBox(buf, plateUv, false, wx, wy, wz, 0, pLo, pLo, pT, pHi, pHi, true)
+  if ((allExtMask & 32) !== 0) emitUniformBox(buf, plateUv, false, wx, wy, wz, 1 - pT, pLo, pLo, 1, pHi, pHi, true)
 }
 
 function emitCrossUv(
@@ -805,18 +796,21 @@ export function buildSubChunkGeometry(
           }
 
           if (tv.type === "gt_pipe") {
-            const hex = tv.insulated ? "#252932" : tv.color || "#94a3b8"
-            const uv = atlas.getTintedMetalUv(hex)
-            const isHollowPipe = !tv.insulated && tv.pipeKind !== "cable"
-            const openUv = isHollowPipe ? atlas.getTintedPipeOpenUv(hex) : undefined
+            const hex = tv.color || "#b4bcc8"
+            const isLogistics = tv.pipeKind === "logistics"
+            const isOcCable = tv.pipeKind === "oc_cable"
+            const uv = atlas.getGtPipeSideUv(hex, tv.pipeKind, Boolean(tv.insulated))
+            const isHollowPipe = !tv.insulated && tv.pipeKind !== "cable" && !isLogistics && !isOcCable
+            const thickness = tv.thickness ?? 0.5
+            const openUv = isHollowPipe ? atlas.getGtPipeOpenUv(hex, thickness) : undefined
             emitPipeByMask(
-              opBuf,
+              isLogistics ? cutBuf : opBuf,
               uv,
               wx,
               wy,
               wz,
               tv.connMask ?? 0,
-              tv.thickness ?? 0.5,
+              thickness,
               openUv,
               isHollowPipe
             )
@@ -1004,7 +998,7 @@ export function buildSubChunkGeometry(
             }
 
             case "chest":
-              emitChest3D(buf, app.faces, atlas, wx, wy, wz, app.meta & 7, !selfId.startsWith("IronChest:"))
+              emitChest3D(buf, app.faces, atlas, wx, wy, wz, app.meta & 7, false)
               break
 
             case "hopper":
